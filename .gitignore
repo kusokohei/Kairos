@@ -1,0 +1,18 @@
+# Web
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Android / Gradle / Kotlin caches
+android/.gradle/
+android/.kotlin/
+android/.tmp/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+.idea/
+
+# OS / Misc
+.DS_Store
+Thumbs.db
