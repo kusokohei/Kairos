@@ -16,3 +16,4 @@ android/local.properties
 # OS / Misc
 .DS_Store
 Thumbs.db
+release/

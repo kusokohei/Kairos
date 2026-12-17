@@ -1,45 +1,49 @@
-# KAIROS · LIQUID AI (Vapour)
+# KAIROS
 
-Full-stack responsive **Web** and **Android (Kotlin + Jetpack Compose + Material 3 Expressive)** implementation of the **LIQUID AI — Next-Gen Anime Platform** design (`Y7vHmA8ZO0ctUm3yekPyql`).
+> **About:** **KAIROS** is a next-generation anime discovery, tracking, and atmospheric streaming platform built with **Liquid Glass UI** and **Material 3 Expressive** geometry across **Web (React + TypeScript)** and **Android (Kotlin + Jetpack Compose)**. Every anime dynamically extracts its dominant and vibrant palette from the artwork itself to illuminate the interface.
 
-## Directory Layout
+---
+
+## Highlights
+
+- **Artwork-Driven Atmosphere Extraction:**
+  - **Web:** Offscreen HTML5 `<canvas>` HSL-weighted pixel quantizer ([artworkColorExtractor.ts](web/src/utils/artworkColorExtractor.ts)) + an interactive **Live Artwork Color Extractor Lab** inside Settings.
+  - **Android:** Real `Bitmap` pixel sampler ([ArtworkColorExtractor.kt](android/app/src/main/java/com/kairos/liquidai/ui/theme/ArtworkColorExtractor.kt)) with smooth `animateColorAsState` backdrop crossfades.
+- **3-Level Physical Liquid Glass Material System:** Clear Glass (Level 1), Frosted Glass (Level 2), and Dense Liquid Glass (Level 3) with specular top-edge highlights, directional rims, and organic morphing ambient blobs.
+- **Material 3 Expressive Geometry:** 12-lobe Scalloped Score Badge, continuous sine-wave Wavy Episode Progress Bar, Floating Mobile Liquid Dock, and Desktop Spatial Glass Rail.
+- **Obsidian Dark & Silk Pearl Light Parity:** Full theme switching with high-contrast telemetry, persistent watchlist/history (`localStorage` on Web, `SharedPreferences` on Android), Discover charts, faceted Search, and interactive `Info / Episodes / Watch / Comments` detail switcher.
+
+---
+
+## Repository Layout
 
 ```text
-C:\Users\user\Music\Vapour
+KAIROS
 ├── android/                  # Kotlin + Jetpack Compose + Material 3 Expressive Android app
 ├── web/                      # Vite + React + TypeScript responsive Desktop & Mobile Web app
-├── design-assets/            # Saved Figma artworks, tokens state, and verification captures
-├── docs/                     # Architecture notes and verification screenshots
+├── design-assets/            # Original anime artworks, Figma state, and verification renders
+├── docs/                     # Architecture notes and verified Web screenshots
+├── .github/workflows/        # Automated GitHub Release workflow (Web dist + Android APK)
 └── README.md
 ```
 
-## Key Features
-- **3-Level Physical Liquid Glass Material System:** Clear Glass (Level 1), Frosted Glass (Level 2), and Dense Liquid Glass (Level 3) with specular highlights, directional rim borders, and layered depth.
-- **Signature Artwork-Based Colour Extraction:**
-  - Web: Real-time HTML5 `<canvas>` HSL-weighted hue quantization (`web/src/utils/artworkColorExtractor.ts`), including an interactive Custom Artwork Extractor Lab inside Settings.
-  - Android: Real `Bitmap` pixel sampler (`android/.../ui/theme/ArtworkColorExtractor.kt`) driving animated backdrop crossfades (`animateColorAsState`), scalloped rating badge rims, and wavy progress bars.
-- **Material 3 Expressive Geometry:** Scalloped score badge, wavy episode progress bar, organic morphing liquid aura blobs, and spring motion.
-- **Responsive Navigation:** Desktop spatial floating glass rail + top bar (`>= 960px`) and Mobile floating capsule dock (`< 960px`).
-- **Interactive Flows:** Home Spotlight & Jump Back In (`+1 EP` quick advance), Trending & Seasonal Discover filters, Faceted Search & Mood Explorer, Signature Anime Detail (`Info`, `Episodes`, `Watch`, `Comments`, Update Progress modal), Watchlist & History (`localStorage` / `SharedPreferences`), Live Watch Telemetry, and Obsidian Dark / Silk Pearl Light theme switching.
+---
 
-## Setup & Run Instructions
+## Setup & Run
 
-### Web Application (`web/`)
+### Web (`web/`)
 ```powershell
-cd C:\Users\user\Music\Vapour\web
+cd web
 npm install
-npm run dev      # Development server
-npm run build    # Production typecheck + bundle
-npm run preview  # Serve production build locally
+npm run dev      # Local dev server
+npm run build    # TypeScript check + production bundle
+npm run preview  # Serve production build
 ```
 
-### Android Application (`android/`)
+### Android (`android/`)
 Requires Android SDK (`compileSdk 36`, `minSdk 26`, `targetSdk 36`) and JDK 17+:
 ```powershell
-cd C:\Users\user\Music\Vapour\android
+cd android
 .\gradlew :app:assembleDebug
 ```
-Or open `C:\Users\user\Music\Vapour\android` directly in **Android Studio** and click **Run**.
-
-A pre-built debug APK verified during compilation is also included at:
-`C:\Users\user\Music\Vapour\android\apk\kairos-liquid-ai-debug.apk`
+Or open `android/` in **Android Studio** and run directly. A pre-built debug APK is included at `android/apk/kairos-liquid-ai-debug.apk`.
