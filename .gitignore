@@ -3,6 +3,15 @@ web/node_modules/
 web/dist/
 web/.vite/
 
+# Backend
+backend/node_modules/
+backend/dist/
+backend/data/
+backend/.env
+*.db
+*.db-wal
+*.db-shm
+
 # Android / Gradle / Kotlin caches
 android/.gradle/
 android/.kotlin/

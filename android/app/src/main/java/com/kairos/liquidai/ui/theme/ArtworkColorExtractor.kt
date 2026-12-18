@@ -3,13 +3,18 @@ package com.kairos.liquidai.ui.theme
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.ColorUtils
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.kairos.liquidai.model.AtmosphereKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 data class ExtractedAtmosphere(
     val ambientBg: Color,
@@ -22,7 +27,7 @@ data class ExtractedAtmosphere(
 )
 
 object ArtworkColorExtractor {
-    private val cache = mutableMapOf<Int, ExtractedAtmosphere>()
+    private val cache = mutableMapOf<String, ExtractedAtmosphere>()
 
     private data class Bucket(
         var count: Int = 0,
@@ -32,23 +37,64 @@ object ArtworkColorExtractor {
         var bSum: Float = 0f,
     )
 
+    suspend fun extractFromUrlOrDrawable(
+        context: Context,
+        imageUrl: String?,
+        @DrawableRes fallbackResId: Int,
+        fallbackKey: AtmosphereKey,
+    ): ExtractedAtmosphere {
+        if (!imageUrl.isNullOrBlank() && imageUrl.startsWith("http")) {
+            cache[imageUrl]?.let { return it }
+            val loadedBitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val loader = ImageLoader(context)
+                    val req = ImageRequest.Builder(context)
+                        .data(imageUrl)
+                        .allowHardware(false)
+                        .size(128, 128)
+                        .build()
+                    val result = loader.execute(req)
+                    if (result is SuccessResult) {
+                        (result.drawable as? BitmapDrawable)?.bitmap
+                    } else null
+                }.getOrNull()
+            }
+            if (loadedBitmap != null) {
+                return extractFromBitmap(imageUrl, loadedBitmap, fallbackKey, recycleInput = false)
+            }
+        }
+        return extractFromDrawable(context, fallbackResId, fallbackKey)
+    }
+
     fun extractFromDrawable(
         context: Context,
         @DrawableRes resId: Int,
         fallbackKey: AtmosphereKey,
     ): ExtractedAtmosphere {
-        cache[resId]?.let { return it }
+        val key = "res:$resId"
+        cache[key]?.let { return it }
 
         val decoded = runCatching {
             val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
             BitmapFactory.decodeResource(context.resources, resId, opts)
         }.getOrNull() ?: return fallbackAtmosphere(fallbackKey)
 
+        return extractFromBitmap(key, decoded, fallbackKey, recycleInput = true)
+    }
+
+    fun extractFromBitmap(
+        cacheKey: String,
+        decoded: Bitmap,
+        fallbackKey: AtmosphereKey,
+        recycleInput: Boolean = false,
+    ): ExtractedAtmosphere {
+        cache[cacheKey]?.let { return it }
+
         val scaled = Bitmap.createScaledBitmap(decoded, 64, 64, true)
         val pixels = IntArray(64 * 64)
         scaled.getPixels(pixels, 0, 64, 0, 0, 64, 64)
         if (scaled != decoded) scaled.recycle()
-        decoded.recycle()
+        if (recycleInput) decoded.recycle()
 
         val buckets = mutableMapOf<Int, Bucket>()
         val hsl = FloatArray(3)
@@ -125,7 +171,7 @@ object ArtworkColorExtractor {
                 "Secondary Rim" to rim,
             ),
         )
-        cache[resId] = result
+        cache[cacheKey] = result
         return result
     }
 

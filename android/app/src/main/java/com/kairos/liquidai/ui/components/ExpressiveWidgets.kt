@@ -1,6 +1,8 @@
 package com.kairos.liquidai.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import coil.compose.AsyncImage
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -240,6 +242,33 @@ fun LiquidChip(
 }
 
 @Composable
+fun AnimeArtworkImage(
+    url: String?,
+    @DrawableRes fallbackRes: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    if (!url.isNullOrBlank() && url.startsWith("http")) {
+        AsyncImage(
+            model = url,
+            contentDescription = contentDescription,
+            placeholder = painterResource(id = fallbackRes),
+            error = painterResource(id = fallbackRes),
+            contentScale = contentScale,
+            modifier = modifier,
+        )
+    } else {
+        Image(
+            painter = painterResource(id = fallbackRes),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
 fun AnimePosterCard(
     anime: AnimeEntry,
     onClick: () -> Unit,
@@ -258,10 +287,10 @@ fun AnimePosterCard(
                 .clip(RoundedCornerShape(20.dp))
                 .border(1.dp, palette.glassBorder, RoundedCornerShape(20.dp)),
         ) {
-            Image(
-                painter = painterResource(id = anime.artworkRes),
+            AnimeArtworkImage(
+                url = anime.artworkUrl,
+                fallbackRes = anime.artworkRes,
                 contentDescription = anime.title,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -331,10 +360,10 @@ fun ContinueWatchingRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painter = painterResource(id = anime.artworkRes),
+            AnimeArtworkImage(
+                url = anime.artworkUrl,
+                fallbackRes = anime.artworkRes,
                 contentDescription = anime.title,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(56.dp, 62.dp)
                     .clip(RoundedCornerShape(12.dp)),

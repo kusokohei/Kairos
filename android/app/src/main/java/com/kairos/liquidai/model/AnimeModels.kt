@@ -4,8 +4,10 @@ import androidx.annotation.DrawableRes
 
 enum class WatchStatus(val label: String) {
     WATCHING("Watching"),
-    PLAN_TO_WATCH("Plan to Watch"),
     COMPLETED("Completed"),
+    PLAN_TO_WATCH("Planning to Watch"),
+    ON_HOLD("On Hold"),
+    DROPPED("Dropped"),
 }
 
 enum class AtmosphereKey {
@@ -57,6 +59,9 @@ data class AnimeEntry(
     val nativeTitle: String,
     val studio: String,
     @DrawableRes val artworkRes: Int,
+    val artworkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val artworkProvider: String = "anilist",
     val atmosphereKey: AtmosphereKey,
     val score: Double,
     val popularityRank: Int,
@@ -70,6 +75,10 @@ data class AnimeEntry(
     val totalEpisodes: Int,
     val watchedEpisodes: Int,
     val status: WatchStatus,
+    val inLibrary: Boolean = false,
+    val personalRating: Double? = null,
+    val isFavourite: Boolean = false,
+    val notes: String = "",
     val customLists: List<String>,
     val genres: List<String>,
     val synopsis: String,
@@ -87,6 +96,7 @@ data class WatchHistoryItem(
     val timestamp: String,
     val action: String,
     val detail: String,
+    val artworkUrl: String? = null,
 )
 
 data class NotificationItem(
@@ -96,6 +106,28 @@ data class NotificationItem(
     val subtitle: String,
     @DrawableRes val artworkRes: Int,
     val unread: Boolean,
+    val artworkUrl: String? = null,
+)
+
+data class ProviderConnection(
+    val provider: String,
+    val displayName: String,
+    val connected: Boolean,
+    val configured: Boolean,
+    val externalUsername: String?,
+    val lastSyncAt: String?,
+    val status: String,
+)
+
+data class SyncConflict(
+    val id: String,
+    val animeId: String,
+    val animeTitle: String,
+    val provider: String,
+    val localStatus: String,
+    val localEpisodes: Int,
+    val remoteStatus: String,
+    val remoteEpisodes: Int,
 )
 
 data class AppSettings(
@@ -103,4 +135,6 @@ data class AppSettings(
     val dynamicAura: Boolean = true,
     val glassBlurEnabled: Boolean = true,
     val expressiveMotion: Boolean = true,
+    val autoSync: Boolean = true,
+    val backendUrl: String = "http://10.0.2.2:8787",
 )

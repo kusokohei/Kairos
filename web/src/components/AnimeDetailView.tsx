@@ -11,26 +11,53 @@ import {
   Send,
   Share2,
   Sparkles,
+  Star,
+  Trash2,
   Tv,
   X,
 } from 'lucide-react';
 import type { AnimeEntry, DetailTab, ExtractedAtmosphere, WatchStatus } from '../types/anime';
 import { ScallopedScoreBadge, WavyProgressBar } from './LiquidWidgets';
 
+const ALL_STATUSES: WatchStatus[] = [
+  'Watching',
+  'Completed',
+  'Planning to Watch',
+  'On Hold',
+  'Dropped',
+];
+
 export const AnimeDetailView: React.FC<{
   anime: AnimeEntry;
   atmosphere: ExtractedAtmosphere;
   dynamicAuraEnabled: boolean;
+  loading?: boolean;
   onBack: () => void;
-  onUpdateProgress: (animeId: string, watched: number, status: WatchStatus) => void;
+  onSelectAnime: (id: string) => void;
+  onUpdateEntry: (
+    animeId: string,
+    payload: {
+      watchedEpisodes?: number;
+      status?: WatchStatus;
+      personalRating?: number | null;
+      isFavourite?: boolean;
+      startDate?: string | null;
+      finishDate?: string | null;
+      notes?: string;
+    },
+  ) => void;
+  onRemoveFromLibrary?: (animeId: string) => void;
   onToggleCustomList: (animeId: string, listName: string) => void;
   onAddComment: (animeId: string, text: string) => void;
 }> = ({
   anime,
   atmosphere,
   dynamicAuraEnabled,
+  loading = false,
   onBack,
-  onUpdateProgress,
+  onSelectAnime,
+  onUpdateEntry,
+  onRemoveFromLibrary,
   onToggleCustomList,
   onAddComment,
 }) => {
@@ -38,6 +65,10 @@ export const AnimeDetailView: React.FC<{
   const [showProgressModal, setShowProgressModal] = useState(false);
   const [draftWatched, setDraftWatched] = useState(anime.watchedEpisodes);
   const [draftStatus, setDraftStatus] = useState<WatchStatus>(anime.status);
+  const [draftRating, setDraftRating] = useState<number>(anime.personalRating ?? 0);
+  const [draftStartDate, setDraftStartDate] = useState<string>(anime.startDate ?? '');
+  const [draftFinishDate, setDraftFinishDate] = useState<string>(anime.finishDate ?? '');
+  const [draftNotes, setDraftNotes] = useState<string>(anime.notes ?? '');
   const [playingEp, setPlayingEp] = useState<number | null>(null);
   const [commentInput, setCommentInput] = useState('');
   const [sharedToast, setSharedToast] = useState(false);
@@ -45,14 +76,22 @@ export const AnimeDetailView: React.FC<{
   const effectiveAccent = dynamicAuraEnabled ? atmosphere.accent : 'var(--color-accent-primary)';
   const effectiveBg = dynamicAuraEnabled ? atmosphere.ambientBg : 'var(--color-bg-canvas)';
   const nextEp = Math.min(anime.totalEpisodes, anime.watchedEpisodes + 1);
+  const backdropImage = anime.bannerImage || anime.artwork;
 
   const openEditor = () => {
     setDraftWatched(anime.watchedEpisodes);
     setDraftStatus(anime.status);
+    setDraftRating(anime.personalRating ?? 0);
+    setDraftStartDate(anime.startDate ?? '');
+    setDraftFinishDate(anime.finishDate ?? '');
+    setDraftNotes(anime.notes ?? '');
     setShowProgressModal(true);
   };
 
   const handleShare = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href).catch(() => {});
+    }
     setSharedToast(true);
     setTimeout(() => setSharedToast(false), 2200);
   };
@@ -70,9 +109,9 @@ export const AnimeDetailView: React.FC<{
         } as React.CSSProperties
       }
     >
-      {/* Dynamic Artwork Backdrop + Diffused Scrim */}
+      {/* Dynamic Artwork Backdrop (Wide Banner when available, otherwise Poster) + Diffused Scrim */}
       <div className="detail-backdrop">
-        <img src={anime.artwork} alt="" />
+        <img src={backdropImage} alt="" />
         <div
           className="detail-backdrop-scrim"
           style={{
@@ -107,6 +146,20 @@ export const AnimeDetailView: React.FC<{
                 Link copied!
               </span>
             )}
+            <button
+              type="button"
+              className="circle-glass-btn glass-l1"
+              onClick={() =>
+                onUpdateEntry(anime.id, { isFavourite: !anime.isFavourite })
+              }
+              title={anime.isFavourite ? 'Remove from Favourites' : 'Add to Favourites'}
+              style={{
+                color: anime.isFavourite ? '#fb7185' : '#F6F8FC',
+                borderColor: anime.isFavourite ? '#fb7185' : undefined,
+              }}
+            >
+              <Heart size={16} fill={anime.isFavourite ? '#fb7185' : 'none'} />
+            </button>
             <button
               type="button"
               className="circle-glass-btn glass-l1"
@@ -184,6 +237,19 @@ export const AnimeDetailView: React.FC<{
               >
                 {anime.season}
               </span>
+              {anime.personalRating ? (
+                <span
+                  className="glass-l1 mono"
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 999,
+                    fontSize: 11,
+                    color: '#fcd34d',
+                  }}
+                >
+                  ★ Your Rating: {anime.personalRating.toFixed(1)}
+                </span>
+              ) : null}
             </div>
 
             <h1 className="display-hero" style={{ color: '#F6F8FC' }}>
@@ -222,7 +288,7 @@ export const AnimeDetailView: React.FC<{
                 onClick={openEditor}
               >
                 <CheckCircle2 size={15} color={effectiveAccent} />
-                {anime.status.toUpperCase()}
+                {anime.inLibrary ? anime.status.toUpperCase() : 'ADD TO LIBRARY'}
               </button>
 
               <button
@@ -267,7 +333,8 @@ export const AnimeDetailView: React.FC<{
               className="mono"
               style={{ fontSize: 11, color: 'var(--color-text-muted)' }}
             >
-              ({atmosphere.source === 'pixel-canvas' ? 'Canvas Pixel Quantizer' : 'Seed Palette'})
+              ({atmosphere.source === 'pixel-canvas' ? 'Canvas Pixel Quantizer' : 'Seed Palette'} ·{' '}
+              {(anime.artworkProvider || 'anilist').toUpperCase()})
             </span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -292,6 +359,12 @@ export const AnimeDetailView: React.FC<{
             ))}
           </div>
         </div>
+
+        {loading && (
+          <div className="detail-card" style={{ marginBottom: 16, fontSize: 13, color: effectiveAccent }}>
+            Resolving full metadata, episode guide, and high-res artwork across providers...
+          </div>
+        )}
 
         {/* Tab Content */}
         {detailTab === 'info' && (
@@ -327,23 +400,59 @@ export const AnimeDetailView: React.FC<{
                 </div>
               </div>
 
-              <div className="detail-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <span className="micro-label" style={{ color: effectiveAccent }}>
-                  FEATURED CAST & STAFF
-                </span>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                  {anime.cast.map((c) => (
-                    <div key={c.name} className="telemetry-tile">
-                      <strong style={{ fontSize: 13, color: '#F6F8FC' }}>{c.character}</strong>
-                      <span style={{ fontSize: 12, color: effectiveAccent }}>{c.name}</span>
-                      <span style={{ fontSize: 11, color: '#94A3B8' }}>{c.role}</span>
-                    </div>
-                  ))}
+              {anime.notes && (
+                <div className="detail-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span className="micro-label" style={{ color: effectiveAccent }}>
+                    PERSONAL NOTES
+                  </span>
+                  <p style={{ margin: 0, fontSize: 13, color: '#E2E8F0' }}>{anime.notes}</p>
                 </div>
-              </div>
+              )}
+
+              {anime.cast.length > 0 && (
+                <div className="detail-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <span className="micro-label" style={{ color: effectiveAccent }}>
+                    FEATURED CAST & STAFF
+                  </span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                    {anime.cast.map((c, idx) => (
+                      <div key={`${c.character}-${idx}`} className="telemetry-tile">
+                        <strong style={{ fontSize: 13, color: '#F6F8FC' }}>{c.character}</strong>
+                        <span style={{ fontSize: 12, color: effectiveAccent }}>{c.name}</span>
+                        <span style={{ fontSize: 11, color: '#94A3B8' }}>{c.role}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {anime.relations && anime.relations.length > 0 && (
+                <div className="detail-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <span className="micro-label" style={{ color: effectiveAccent }}>
+                    RELATED ANIME
+                  </span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+                    {anime.relations.map((rel) => (
+                      <button
+                        key={`${rel.id}-${rel.relationType}`}
+                        type="button"
+                        className="telemetry-tile"
+                        style={{ textAlign: 'left', cursor: 'pointer' }}
+                        onClick={() => onSelectAnime(rel.id)}
+                      >
+                        <span style={{ fontSize: 10, color: effectiveAccent, fontWeight: 700 }}>
+                          {rel.relationType}
+                        </span>
+                        <strong style={{ fontSize: 13, color: '#F6F8FC' }}>{rel.title}</strong>
+                        {rel.format && <span style={{ fontSize: 11, color: '#94A3B8' }}>{rel.format}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Right Telemetry & Rankings Bento (inspired by Figma + Reference screenshot) */}
+            {/* Right Telemetry & Rankings Bento */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div className="detail-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -363,7 +472,7 @@ export const AnimeDetailView: React.FC<{
                       HIGHEST RATED
                     </span>
                     <strong className="mono" style={{ fontSize: 16, color: effectiveAccent }}>
-                      #{anime.ratedRank} All Time
+                      {anime.ratedRank < 9999 ? `#${anime.ratedRank} All Time` : 'Unranked'}
                     </strong>
                   </div>
                   <div className="telemetry-tile">
@@ -371,7 +480,7 @@ export const AnimeDetailView: React.FC<{
                       MOST POPULAR
                     </span>
                     <strong className="mono" style={{ fontSize: 16, color: '#FCD34D' }}>
-                      #{anime.popularityRank} All Time
+                      {anime.popularityRank < 9999 ? `#${anime.popularityRank} All Time` : 'Trending'}
                     </strong>
                   </div>
                   <div className="telemetry-tile">
@@ -449,43 +558,54 @@ export const AnimeDetailView: React.FC<{
                 type="button"
                 className="lqd-chip selected"
                 style={{ borderColor: effectiveAccent, color: effectiveAccent }}
-                onClick={() => onUpdateProgress(anime.id, nextEp, nextEp >= anime.totalEpisodes ? 'Completed' : 'Watching')}
+                onClick={() =>
+                  onUpdateEntry(anime.id, {
+                    watchedEpisodes: nextEp,
+                    status: nextEp >= anime.totalEpisodes ? 'Completed' : 'Watching',
+                  })
+                }
               >
                 + Mark Ep {nextEp} Watched
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-              {anime.episodes.map((ep) => {
-                const watched = ep.number <= anime.watchedEpisodes;
-                return (
-                  <div
-                    key={ep.number}
-                    className="telemetry-tile"
-                    style={{
-                      cursor: 'pointer',
-                      borderColor: watched ? `${effectiveAccent}66` : 'rgba(255,255,255,0.1)',
-                      background: watched ? atmosphere.accentSoft : 'rgba(255,255,255,0.04)',
-                      gap: 6,
-                    }}
-                    onClick={() => {
-                      setPlayingEp(ep.number);
-                      setDetailTab('watch');
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: effectiveAccent }}>
-                        EP {String(ep.number).padStart(2, '0')}
-                      </span>
-                      <span style={{ fontSize: 11, color: watched ? '#6ee7b7' : '#94A3B8' }}>
-                        {watched ? '✓ Watched' : ep.duration}
-                      </span>
+            {anime.episodes.length === 0 ? (
+              <p style={{ color: '#94A3B8', fontSize: 13 }}>
+                Episode metadata is not published yet for this title.
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+                {anime.episodes.map((ep) => {
+                  const watched = ep.number <= anime.watchedEpisodes;
+                  return (
+                    <div
+                      key={ep.number}
+                      className="telemetry-tile"
+                      style={{
+                        cursor: 'pointer',
+                        borderColor: watched ? `${effectiveAccent}66` : 'rgba(255,255,255,0.1)',
+                        background: watched ? atmosphere.accentSoft : 'rgba(255,255,255,0.04)',
+                        gap: 6,
+                      }}
+                      onClick={() => {
+                        setPlayingEp(ep.number);
+                        setDetailTab('watch');
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: effectiveAccent }}>
+                          EP {String(ep.number).padStart(2, '0')}
+                        </span>
+                        <span style={{ fontSize: 11, color: watched ? '#6ee7b7' : '#94A3B8' }}>
+                          {watched ? '✓ Watched' : ep.duration}
+                        </span>
+                      </div>
+                      <strong style={{ fontSize: 13, color: '#F6F8FC' }}>{ep.title}</strong>
+                      <span style={{ fontSize: 11, color: '#CBD5E1' }}>{ep.synopsis}</span>
                     </div>
-                    <strong style={{ fontSize: 13, color: '#F6F8FC' }}>{ep.title}</strong>
-                    <span style={{ fontSize: 11, color: '#CBD5E1' }}>{ep.synopsis}</span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -502,7 +622,7 @@ export const AnimeDetailView: React.FC<{
               }}
             >
               <img
-                src={anime.artwork}
+                src={backdropImage}
                 alt={anime.title}
                 style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.65 }}
               />
@@ -521,7 +641,7 @@ export const AnimeDetailView: React.FC<{
                 }}
               >
                 <span className="micro-label" style={{ color: effectiveAccent }}>
-                  LIQUID STREAM STAGE · 1080P HDR10
+                  LIQUID TRACKING STAGE · EPISODE {String(playingEp ?? nextEp).padStart(2, '0')}
                 </span>
                 <h2 className="headline-lg" style={{ color: '#F6F8FC' }}>
                   {anime.title} — Episode {String(playingEp ?? nextEp).padStart(2, '0')}
@@ -539,11 +659,10 @@ export const AnimeDetailView: React.FC<{
                     onClick={() => {
                       const epNum = playingEp ?? nextEp;
                       const nextWatched = Math.max(anime.watchedEpisodes, epNum);
-                      onUpdateProgress(
-                        anime.id,
-                        nextWatched,
-                        nextWatched >= anime.totalEpisodes ? 'Completed' : 'Watching',
-                      );
+                      onUpdateEntry(anime.id, {
+                        watchedEpisodes: nextWatched,
+                        status: nextWatched >= anime.totalEpisodes ? 'Completed' : 'Watching',
+                      });
                     }}
                   >
                     <CheckCircle2 size={15} />
@@ -647,17 +766,17 @@ export const AnimeDetailView: React.FC<{
         <div className="modal-overlay" onClick={() => setShowProgressModal(false)}>
           <div className="modal-card glass-l3" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 className="title-lg">Update Watch Progress</h3>
+              <h3 className="title-lg">Update Tracking Entry</h3>
               <button type="button" onClick={() => setShowProgressModal(false)}>
                 <X size={18} />
               </button>
             </div>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-secondary)' }}>
-              Syncing to AniList &amp; MAL · {anime.title}
+              {anime.title}
             </p>
 
             <div className="chip-row">
-              {(['Watching', 'Completed', 'Plan to Watch'] as WatchStatus[]).map((st) => (
+              {ALL_STATUSES.map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -700,30 +819,103 @@ export const AnimeDetailView: React.FC<{
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button
-                type="button"
-                className="lqd-btn lqd-btn-outline"
-                onClick={() => setShowProgressModal(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="lqd-btn lqd-btn-primary"
-                style={
-                  {
-                    '--btn-accent': effectiveAccent,
-                    '--btn-on-accent': atmosphere.onAccent,
-                  } as React.CSSProperties
-                }
-                onClick={() => {
-                  onUpdateProgress(anime.id, draftWatched, draftStatus);
-                  setShowProgressModal(false);
-                }}
-              >
-                Save EP {String(draftWatched).padStart(2, '0')}
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <Star size={16} color="#fcd34d" />
+              <span style={{ fontSize: 13, minWidth: 96 }}>Personal Rating</span>
+              <input
+                type="range"
+                min={0}
+                max={10}
+                step={0.5}
+                value={draftRating}
+                onChange={(e) => setDraftRating(Number(e.target.value))}
+                style={{ flex: 1, accentColor: '#fcd34d' }}
+              />
+              <span className="mono" style={{ minWidth: 42, textAlign: 'right' }}>
+                {draftRating > 0 ? draftRating.toFixed(1) : '—'}
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                <span>Start Date</span>
+                <input
+                  type="date"
+                  value={draftStartDate}
+                  onChange={(e) => setDraftStartDate(e.target.value)}
+                  className="glass-l1"
+                  style={{ borderRadius: 10, padding: '6px 10px', fontSize: 12 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                <span>Finish Date</span>
+                <input
+                  type="date"
+                  value={draftFinishDate}
+                  onChange={(e) => setDraftFinishDate(e.target.value)}
+                  className="glass-l1"
+                  style={{ borderRadius: 10, padding: '6px 10px', fontSize: 12 }}
+                />
+              </label>
+            </div>
+
+            <textarea
+              rows={2}
+              value={draftNotes}
+              onChange={(e) => setDraftNotes(e.target.value)}
+              placeholder="Personal watch notes..."
+              className="glass-l1"
+              style={{ borderRadius: 12, padding: '8px 12px', fontSize: 12, resize: 'vertical' }}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                {anime.inLibrary && onRemoveFromLibrary && (
+                  <button
+                    type="button"
+                    className="lqd-btn lqd-btn-outline"
+                    style={{ color: '#fb7185', borderColor: 'rgba(251,113,133,0.4)' }}
+                    onClick={() => {
+                      onRemoveFromLibrary(anime.id);
+                      setShowProgressModal(false);
+                    }}
+                  >
+                    <Trash2 size={14} /> Remove
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="lqd-btn lqd-btn-outline"
+                  onClick={() => setShowProgressModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="lqd-btn lqd-btn-primary"
+                  style={
+                    {
+                      '--btn-accent': effectiveAccent,
+                      '--btn-on-accent': atmosphere.onAccent,
+                    } as React.CSSProperties
+                  }
+                  onClick={() => {
+                    onUpdateEntry(anime.id, {
+                      watchedEpisodes: draftWatched,
+                      status: draftStatus,
+                      personalRating: draftRating > 0 ? draftRating : null,
+                      startDate: draftStartDate || null,
+                      finishDate: draftFinishDate || null,
+                      notes: draftNotes,
+                    });
+                    setShowProgressModal(false);
+                  }}
+                >
+                  Save EP {String(draftWatched).padStart(2, '0')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -1,10 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Check, Sparkles, X } from 'lucide-react';
 import {
-  INITIAL_ANIME_CATALOG,
-  INITIAL_HISTORY,
-  INITIAL_NOTIFICATIONS,
-} from './data/animeCatalog';
+  deleteLibraryEntryApi,
+  disconnectProviderApi,
+  exportLibraryJsonApi,
+  fetchAnimeDetailsApi,
+  fetchHomeFeed,
+  fetchLibraryApi,
+  fetchProvidersStateApi,
+  importLibraryJsonApi,
+  loginKitsuApi,
+  mergeAnimeWithLibrary,
+  postAnimeCommentApi,
+  resolveConflictApi,
+  setConflictPolicyApi,
+  startOAuthApi,
+  syncAllProvidersApi,
+  syncProviderApi,
+  upsertLibraryEntryApi,
+} from './api/client';
 import { AnimeDetailView } from './components/AnimeDetailView';
 import { DesktopRail, MobileDock, TopBar } from './components/Navigation';
 import {
@@ -19,8 +33,11 @@ import {
 import type {
   AnimeEntry,
   AppSettings,
+  ConflictPolicy,
   ExtractedAtmosphere,
   NotificationItem,
+  ProviderConnectionView,
+  SyncConflict,
   TabRoute,
   WatchHistoryItem,
   WatchStatus,
@@ -30,7 +47,7 @@ import {
   getFallbackAtmosphere,
 } from './utils/artworkColorExtractor';
 
-const STORAGE_KEY = 'kairos_liquid_ai_v1';
+const SETTINGS_STORAGE_KEY = 'kairos_liquid_settings_v2';
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
@@ -42,72 +59,52 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export function App() {
-  const [catalog, setCatalog] = useState<AnimeEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.catalog)) return parsed.catalog;
-      }
-    } catch {
-      // Ignore invalid cache
-    }
-    return INITIAL_ANIME_CATALOG;
-  });
+  const [trending, setTrending] = useState<AnimeEntry[]>([]);
+  const [popular, setPopular] = useState<AnimeEntry[]>([]);
+  const [seasonal, setSeasonal] = useState<AnimeEntry[]>([]);
+  const [recommendations, setRecommendations] = useState<AnimeEntry[]>([]);
+  const [genres, setGenres] = useState<string[]>([]);
+  const [library, setLibrary] = useState<AnimeEntry[]>([]);
+  const [history, setHistory] = useState<WatchHistoryItem[]>([]);
+  const [providers, setProviders] = useState<ProviderConnectionView[]>([]);
+  const [conflictPolicy, setConflictPolicy] = useState<ConflictPolicy>('ask');
+  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
 
-  const [history, setHistory] = useState<WatchHistoryItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.history)) return parsed.history;
-      }
-    } catch {
-      // Ignore
-    }
-    return INITIAL_HISTORY;
-  });
+  const [homeLoading, setHomeLoading] = useState(true);
+  const [homeError, setHomeError] = useState<string | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.settings) return { ...DEFAULT_SETTINGS, ...parsed.settings };
-      }
+      const saved = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (saved) return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
     } catch {
-      // Ignore
+      // ignore
     }
     return DEFAULT_SETTINGS;
   });
 
   const [activeTab, setActiveTab] = useState<TabRoute>('home');
   const [selectedAnimeId, setSelectedAnimeId] = useState<string | null>(null);
+  const [selectedAnimeDetail, setSelectedAnimeDetail] = useState<AnimeEntry | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [trackers, setTrackers] = useState([
-    { name: 'AniList GraphQL', linked: true, status: 'Connected' },
-    { name: 'MyAnimeList', linked: true, status: 'Synced 2m ago' },
-    { name: 'Simkl', linked: false, status: 'Tap to link' },
-  ]);
-
+  const [readNotifIds, setReadNotifIds] = useState<Set<string>>(new Set());
   const [atmosphereMap, setAtmosphereMap] = useState<Record<string, ExtractedAtmosphere>>({});
 
-  // Persist user progress & settings locally
+  // Persist visual settings
   useEffect(() => {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ catalog, history, settings }),
-      );
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
-      // Ignore storage quota errors
+      // ignore
     }
-  }, [catalog, history, settings]);
+  }, [settings]);
 
-  // Apply theme & Liquid Glass blur tokens to document
+  // Apply theme & Liquid Glass blur tokens
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
     const blurMap = {
@@ -120,104 +117,196 @@ export function App() {
     document.documentElement.style.setProperty('--lqd-blur-dense', blurMap[2]);
   }, [settings]);
 
-  // Pre-extract pixel atmospheres for all artworks on mount
+  const refreshLibraryAndProviders = useCallback(async () => {
+    try {
+      const [libData, provData] = await Promise.all([
+        fetchLibraryApi(),
+        fetchProvidersStateApi(),
+      ]);
+      setLibrary(libData.items.map((r) => mergeAnimeWithLibrary(r.anime, r)));
+      setHistory(libData.history);
+      setProviders(provData.providers);
+      setConflictPolicy(provData.policy);
+      setConflicts(provData.conflicts);
+    } catch {
+      // handled by home error if offline
+    }
+  }, []);
+
+  const loadInitialData = useCallback(async () => {
+    setHomeLoading(true);
+    setHomeError(null);
+    try {
+      const [homeData, libData, provData] = await Promise.all([
+        fetchHomeFeed(),
+        fetchLibraryApi(),
+        fetchProvidersStateApi(),
+      ]);
+      const libById = new Map(libData.items.map((r) => [r.animeId, r]));
+      const overlay = (arr: AnimeEntry[]) =>
+        arr.map((a) => mergeAnimeWithLibrary(a, libById.get(a.id)));
+
+      setTrending(overlay(homeData.trending));
+      setPopular(overlay(homeData.popular));
+      setSeasonal(overlay(homeData.seasonal));
+      setRecommendations(overlay(homeData.recommendations));
+      setGenres(homeData.genres);
+      setLibrary(libData.items.map((r) => mergeAnimeWithLibrary(r.anime, r)));
+      setHistory(libData.history);
+      setProviders(provData.providers);
+      setConflictPolicy(provData.policy);
+      setConflicts(provData.conflicts);
+    } catch (err) {
+      setHomeError((err as Error).message);
+    } finally {
+      setHomeLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    loadInitialData();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('auth') && params.get('status') === 'connected') {
+      setSyncMessage(`Connected ${params.get('auth')?.toUpperCase()} successfully.`);
+      setActiveTab('settings');
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [loadInitialData]);
+
+  // Fetch full details + enriched artwork whenever an anime is opened
+  useEffect(() => {
+    if (!selectedAnimeId) {
+      setSelectedAnimeDetail(null);
+      return;
+    }
     let cancelled = false;
-    Promise.all(
-      catalog.map(async (anime) => {
-        const atmo = await extractArtworkAtmosphere(anime.artwork, anime.atmosphereKey);
-        return [anime.id, atmo] as const;
-      }),
-    ).then((entries) => {
+    setDetailLoading(true);
+    fetchAnimeDetailsApi(selectedAnimeId)
+      .then((detail) => {
+        if (!cancelled) setSelectedAnimeDetail(detail);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAnimeId]);
+
+  const activeCatalog = useMemo(() => {
+    const map = new Map<string, AnimeEntry>();
+    for (const a of [...library, ...trending, ...popular, ...seasonal]) {
+      if (!map.has(a.id)) map.set(a.id, a);
+    }
+    return [...map.values()];
+  }, [library, trending, popular, seasonal]);
+
+  const selectedAnime =
+    selectedAnimeDetail ??
+    activeCatalog.find((a) => a.id === selectedAnimeId) ??
+    null;
+
+  // Extract pixel atmosphere for the selected anime (and top trending)
+  useEffect(() => {
+    if (!selectedAnime) return;
+    if (atmosphereMap[selectedAnime.id]) return;
+    let cancelled = false;
+    extractArtworkAtmosphere(selectedAnime.artwork, selectedAnime.atmosphereKey).then((atmo) => {
       if (!cancelled) {
-        setAtmosphereMap(Object.fromEntries(entries));
+        setAtmosphereMap((prev) => ({ ...prev, [selectedAnime.id]: atmo }));
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [catalog]);
+  }, [selectedAnime, atmosphereMap]);
 
-  const selectedAnime = catalog.find((a) => a.id === selectedAnimeId) ?? null;
   const activeAtmosphere: ExtractedAtmosphere = selectedAnime
     ? atmosphereMap[selectedAnime.id] ?? getFallbackAtmosphere(selectedAnime.atmosphereKey)
     : getFallbackAtmosphere('azure');
 
-  const handleUpdateProgress = (animeId: string, watched: number, status: WatchStatus) => {
-    setCatalog((prev) =>
-      prev.map((a) => {
-        if (a.id !== animeId) return a;
-        const clamped = Math.max(0, Math.min(a.totalEpisodes, watched));
-        const finalStatus: WatchStatus =
-          clamped >= a.totalEpisodes ? 'Completed' : status;
-        return { ...a, watchedEpisodes: clamped, status: finalStatus };
-      }),
-    );
-    const target = catalog.find((a) => a.id === animeId);
-    if (target) {
-      setHistory((prev) => [
-        {
-          id: `h-${Date.now()}`,
-          animeId,
-          animeTitle: target.title,
-          artwork: target.artwork,
-          timestamp: 'JUST NOW',
-          action: `Updated Episode ${String(watched).padStart(2, '0')} · ${target.title}`,
-          detail: settings.autoSync ? 'Synced to AniList & MAL' : 'Saved locally',
-        },
-        ...prev.slice(0, 14),
-      ]);
-    }
+  const handleUpdateEntry = async (
+    animeId: string,
+    payload: {
+      watchedEpisodes?: number;
+      status?: WatchStatus;
+      personalRating?: number | null;
+      isFavourite?: boolean;
+      startDate?: string | null;
+      finishDate?: string | null;
+      notes?: string;
+      toggleCustomList?: string;
+    },
+  ) => {
+    const { entry } = await upsertLibraryEntryApi(animeId, {
+      ...payload,
+      autoPush: settings.autoSync,
+    });
+    const merged = mergeAnimeWithLibrary(entry.anime, entry);
+    setSelectedAnimeDetail((prev) => (prev && prev.id === animeId ? { ...prev, ...merged } : prev));
+    await refreshLibraryAndProviders();
   };
 
-  const handleQuickAdvance = (animeId: string) => {
-    const target = catalog.find((a) => a.id === animeId);
+  const handleQuickAdvance = async (animeId: string) => {
+    const target = activeCatalog.find((a) => a.id === animeId);
     if (!target) return;
     const next = Math.min(target.totalEpisodes, target.watchedEpisodes + 1);
-    handleUpdateProgress(
-      animeId,
-      next,
-      next >= target.totalEpisodes ? 'Completed' : 'Watching',
+    await handleUpdateEntry(animeId, {
+      watchedEpisodes: next,
+      status: next >= target.totalEpisodes ? 'Completed' : 'Watching',
+    });
+  };
+
+  const handleToggleCustomList = async (animeId: string, listName: string) => {
+    await handleUpdateEntry(animeId, { toggleCustomList: listName });
+  };
+
+  const handleRemoveFromLibrary = async (animeId: string) => {
+    await deleteLibraryEntryApi(animeId, settings.autoSync);
+    setSelectedAnimeDetail((prev) =>
+      prev && prev.id === animeId ? { ...prev, inLibrary: false, watchedEpisodes: 0 } : prev,
+    );
+    await refreshLibraryAndProviders();
+  };
+
+  const handleAddComment = async (animeId: string, text: string) => {
+    const comment = await postAnimeCommentApi(animeId, text);
+    setSelectedAnimeDetail((prev) =>
+      prev && prev.id === animeId ? { ...prev, comments: [comment, ...prev.comments] } : prev,
     );
   };
 
-  const handleToggleCustomList = (animeId: string, listName: string) => {
-    setCatalog((prev) =>
-      prev.map((a) => {
-        if (a.id !== animeId) return a;
-        const exists = a.customLists.includes(listName);
-        return {
-          ...a,
-          customLists: exists
-            ? a.customLists.filter((l) => l !== listName)
-            : [...a.customLists, listName],
-        };
-      }),
-    );
-  };
-
-  const handleAddComment = (animeId: string, text: string) => {
-    setCatalog((prev) =>
-      prev.map((a) => {
-        if (a.id !== animeId) return a;
-        return {
-          ...a,
-          comments: [
-            {
-              id: `cm-${Date.now()}`,
-              author: 'Akira_Dev',
-              timestamp: 'Just now',
-              text,
-              likes: 1,
-            },
-            ...a.comments,
-          ],
-        };
-      }),
-    );
-  };
+  // Real notifications derived from airing schedule + sync conflicts
+  const notifications: NotificationItem[] = useMemo(() => {
+    const list: NotificationItem[] = [];
+    for (const c of conflicts) {
+      list.push({
+        id: `conf-${c.id}`,
+        animeId: c.animeId,
+        title: `Sync conflict on ${c.animeTitle}`,
+        subtitle: `${c.provider.toUpperCase()} vs Local · Tap to resolve in Library`,
+        artwork: c.artwork,
+        unread: !readNotifIds.has(`conf-${c.id}`),
+        category: 'Tracker Sync',
+      });
+    }
+    for (const a of trending.filter((x) => x.nextAiring).slice(0, 4)) {
+      list.push({
+        id: `air-${a.id}`,
+        animeId: a.id,
+        title: `${a.title} · ${a.nextAiring}`,
+        subtitle: `${a.studio} · ${a.season}`,
+        artwork: a.artwork,
+        unread: !readNotifIds.has(`air-${a.id}`),
+        category: 'Episodes',
+      });
+    }
+    return list;
+  }, [conflicts, trending, readNotifIds]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const connectedCount = providers.filter((p) => p.connected).length;
 
   return (
     <div
@@ -254,6 +343,7 @@ export function App() {
           }}
           onOpenNotifications={() => setShowNotifs(true)}
           unreadCount={unreadCount}
+          connectedProvidersCount={connectedCount}
           theme={settings.theme}
           onToggleTheme={() =>
             setSettings((s) => ({ ...s, theme: s.theme === 'dark' ? 'light' : 'dark' }))
@@ -269,8 +359,11 @@ export function App() {
             anime={selectedAnime}
             atmosphere={activeAtmosphere}
             dynamicAuraEnabled={settings.dynamicAura}
+            loading={detailLoading}
             onBack={() => setSelectedAnimeId(null)}
-            onUpdateProgress={handleUpdateProgress}
+            onSelectAnime={(id) => setSelectedAnimeId(id)}
+            onUpdateEntry={handleUpdateEntry}
+            onRemoveFromLibrary={handleRemoveFromLibrary}
             onToggleCustomList={handleToggleCustomList}
             onAddComment={handleAddComment}
           />
@@ -278,8 +371,15 @@ export function App() {
           <>
             {activeTab === 'home' && (
               <HomeView
-                catalog={catalog}
+                trending={trending}
+                popular={popular}
+                seasonal={seasonal}
+                recommendations={recommendations}
+                library={library}
+                loading={homeLoading}
+                error={homeError}
                 settings={settings}
+                onRetry={loadInitialData}
                 onSelectAnime={(id) => setSelectedAnimeId(id)}
                 onQuickAdvance={handleQuickAdvance}
                 onToggleCustomList={handleToggleCustomList}
@@ -288,14 +388,16 @@ export function App() {
             )}
             {activeTab === 'discover' && (
               <DiscoverView
-                catalog={catalog}
+                initialItems={trending}
+                genres={genres}
                 settings={settings}
                 onSelectAnime={(id) => setSelectedAnimeId(id)}
               />
             )}
             {activeTab === 'search' && (
               <SearchView
-                catalog={catalog}
+                fallbackCatalog={trending}
+                genres={genres}
                 query={searchQuery}
                 onQueryChange={setSearchQuery}
                 settings={settings}
@@ -304,23 +406,43 @@ export function App() {
             )}
             {activeTab === 'library' && (
               <LibraryView
-                catalog={catalog}
+                library={library}
                 history={history}
+                conflicts={conflicts}
                 settings={settings}
                 onSelectAnime={(id) => setSelectedAnimeId(id)}
+                onResolveConflict={async (id, choice) => {
+                  await resolveConflictApi(id, choice);
+                  await refreshLibraryAndProviders();
+                }}
+                onExportJson={async () => {
+                  const data = await exportLibraryJsonApi();
+                  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `kairos-library-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                onImportJson={async (entries) => {
+                  await importLibraryJsonApi(entries);
+                  await refreshLibraryAndProviders();
+                }}
               />
             )}
             {activeTab === 'collections' && (
               <CollectionsView
-                onFilterAtmosphere={(key) => {
-                  setSearchQuery(key);
+                onFilterAtmosphere={(genreKey) => {
+                  setSearchQuery(genreKey);
                   setActiveTab('search');
                 }}
               />
             )}
             {(activeTab === 'stats' || activeTab === 'profile') && (
               <StatsAndProfileView
-                catalog={catalog}
+                library={library}
+                providers={providers}
                 theme={settings.theme}
                 onSelectAnime={(id) => setSelectedAnimeId(id)}
                 onNavigate={(t) => setActiveTab(t)}
@@ -329,12 +451,60 @@ export function App() {
             {activeTab === 'settings' && (
               <SettingsView
                 settings={settings}
+                providers={providers}
+                conflictPolicy={conflictPolicy}
+                syncBusy={syncBusy}
+                syncMessage={syncMessage}
                 onUpdateSettings={(next) => setSettings((s) => ({ ...s, ...next }))}
-                onResetDemo={() => {
-                  setCatalog(INITIAL_ANIME_CATALOG);
-                  setHistory(INITIAL_HISTORY);
-                  setSettings(DEFAULT_SETTINGS);
-                  localStorage.removeItem(STORAGE_KEY);
+                onConnectOAuth={async (provider) => {
+                  try {
+                    const { authorizeUrl } = await startOAuthApi(provider);
+                    window.location.href = authorizeUrl;
+                  } catch (err) {
+                    setSyncMessage((err as Error).message);
+                  }
+                }}
+                onLoginKitsu={async (username, password) => {
+                  await loginKitsuApi(username, password);
+                  setSyncMessage('Kitsu connected successfully.');
+                  await refreshLibraryAndProviders();
+                }}
+                onDisconnectProvider={async (provider) => {
+                  await disconnectProviderApi(provider);
+                  setSyncMessage(`Disconnected ${provider.toUpperCase()}.`);
+                  await refreshLibraryAndProviders();
+                }}
+                onSyncProvider={async (provider, direction) => {
+                  setSyncBusy(true);
+                  setSyncMessage(null);
+                  try {
+                    const res = await syncProviderApi(provider, direction);
+                    setSyncMessage(
+                      `${provider.toUpperCase()} ${direction} complete: ${JSON.stringify(res.summary)}`,
+                    );
+                    await refreshLibraryAndProviders();
+                  } catch (err) {
+                    setSyncMessage((err as Error).message);
+                  } finally {
+                    setSyncBusy(false);
+                  }
+                }}
+                onSyncAll={async () => {
+                  setSyncBusy(true);
+                  setSyncMessage(null);
+                  try {
+                    await syncAllProvidersApi();
+                    setSyncMessage('Synchronization completed across connected providers.');
+                    await refreshLibraryAndProviders();
+                  } catch (err) {
+                    setSyncMessage((err as Error).message);
+                  } finally {
+                    setSyncBusy(false);
+                  }
+                }}
+                onChangePolicy={async (policy) => {
+                  await setConflictPolicyApi(policy);
+                  setConflictPolicy(policy);
                 }}
               />
             )}
@@ -363,9 +533,7 @@ export function App() {
                 <button
                   type="button"
                   className="lqd-chip"
-                  onClick={() =>
-                    setNotifications((ns) => ns.map((n) => ({ ...n, unread: false })))
-                  }
+                  onClick={() => setReadNotifIds(new Set(notifications.map((n) => n.id)))}
                 >
                   Mark all read
                 </button>
@@ -376,35 +544,44 @@ export function App() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className="compact-row glass-l2"
-                  style={{
-                    borderColor: n.unread ? 'var(--color-accent-primary)' : undefined,
-                  }}
-                  onClick={() => {
-                    setNotifications((ns) =>
-                      ns.map((x) => (x.id === n.id ? { ...x, unread: false } : x)),
-                    );
-                    setSelectedAnimeId(n.animeId);
-                    setShowNotifs(false);
-                  }}
-                >
-                  <img
-                    src={n.artwork}
-                    alt=""
-                    style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'cover' }}
-                  />
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>{n.title}</div>
-                    <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
-                      {n.subtitle}
+              {notifications.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-muted)' }}>
+                  All caught up! No new simulcast alerts or sync conflicts.
+                </p>
+              ) : (
+                notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className="compact-row glass-l2"
+                    style={{
+                      borderColor: n.unread ? 'var(--color-accent-primary)' : undefined,
+                    }}
+                    onClick={() => {
+                      setReadNotifIds((prev) => new Set([...prev, n.id]));
+                      if (n.category === 'Tracker Sync') {
+                        setSelectedAnimeId(null);
+                        setActiveTab('library');
+                      } else {
+                        setSelectedAnimeId(n.animeId);
+                      }
+                      setShowNotifs(false);
+                    }}
+                  >
+                    <img
+                      src={n.artwork}
+                      alt=""
+                      style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'cover' }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700 }}>{n.title}</div>
+                      <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                        {n.subtitle}
+                      </div>
                     </div>
+                    {n.unread && <span className="live-dot" style={{ background: '#22D3EE' }} />}
                   </div>
-                  {n.unread && <span className="live-dot" style={{ background: '#22D3EE' }} />}
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -425,42 +602,33 @@ export function App() {
               Connect your anime trackers and experience artwork-reactive Liquid Glass across mobile and desktop.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {trackers.map((t, idx) => (
+              {providers.map((p) => (
                 <button
-                  key={t.name}
+                  key={p.provider}
                   type="button"
                   className="compact-row glass-l2"
                   style={{
                     justifyContent: 'space-between',
-                    borderColor: t.linked ? 'var(--color-accent-primary)' : undefined,
+                    borderColor: p.connected ? 'var(--color-accent-primary)' : undefined,
                   }}
-                  onClick={() =>
-                    setTrackers((prev) =>
-                      prev.map((x, i) =>
-                        i === idx
-                          ? {
-                              ...x,
-                              linked: !x.linked,
-                              status: !x.linked ? 'Connected' : 'Tap to link',
-                            }
-                          : x,
-                      ),
-                    )
-                  }
+                  onClick={() => {
+                    setShowOnboarding(false);
+                    setActiveTab('settings');
+                  }}
                 >
-                  <strong style={{ fontSize: 14 }}>{t.name}</strong>
+                  <strong style={{ fontSize: 14 }}>{p.displayName}</strong>
                   <span
                     style={{
                       fontSize: 12,
                       fontWeight: 700,
-                      color: t.linked ? 'var(--color-accent-primary)' : 'var(--color-text-muted)',
+                      color: p.connected ? 'var(--color-accent-primary)' : 'var(--color-text-muted)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 5,
                     }}
                   >
-                    {t.linked && <Check size={14} />}
-                    {t.status}
+                    {p.connected && <Check size={14} />}
+                    {p.connected ? `Connected (${p.externalUsername})` : 'Configure in Settings'}
                   </span>
                 </button>
               ))}

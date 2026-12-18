@@ -1,19 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  Download,
   Flame,
+  Heart,
   ImagePlus,
+  Link2,
   Play,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  Unlink,
+  Upload,
   X,
 } from 'lucide-react';
+import {
+  fetchDiscoverAnime,
+  searchAnimeApi,
+} from '../api/client';
 import { CURATED_COLLECTIONS } from '../data/animeCatalog';
 import type {
   AnimeEntry,
   AppSettings,
+  ConflictPolicy,
   ExtractedAtmosphere,
+  ProviderConnectionView,
+  SyncConflict,
   TabRoute,
   WatchHistoryItem,
   WatchStatus,
@@ -21,29 +34,106 @@ import type {
 import { extractArtworkAtmosphere } from '../utils/artworkColorExtractor';
 import { AnimePosterCard, CompactListRow, ContinueWatchingCard } from './LiquidWidgets';
 
+const LoadingGrid: React.FC<{ count?: number }> = ({ count = 8 }) => (
+  <div className="poster-grid">
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="glass-l2"
+        style={{
+          aspectRatio: '2 / 3',
+          borderRadius: 20,
+          opacity: 0.45,
+        }}
+      />
+    ))}
+  </div>
+);
+
 export const HomeView: React.FC<{
-  catalog: AnimeEntry[];
+  trending: AnimeEntry[];
+  popular: AnimeEntry[];
+  seasonal: AnimeEntry[];
+  recommendations: AnimeEntry[];
+  library: AnimeEntry[];
+  loading: boolean;
+  error: string | null;
   settings: AppSettings;
+  onRetry: () => void;
   onSelectAnime: (id: string) => void;
   onQuickAdvance: (id: string) => void;
   onToggleCustomList: (id: string, list: string) => void;
   onOpenOnboarding: () => void;
-}> = ({ catalog, settings, onSelectAnime, onQuickAdvance, onToggleCustomList, onOpenOnboarding }) => {
-  const featured = catalog[0];
-  const continueWatching = catalog.filter((a) => a.status === 'Watching').slice(0, 3);
+}> = ({
+  trending,
+  popular,
+  seasonal,
+  recommendations,
+  library,
+  loading,
+  error,
+  settings,
+  onRetry,
+  onSelectAnime,
+  onQuickAdvance,
+  onToggleCustomList,
+  onOpenOnboarding,
+}) => {
+  const featured = trending[0] ?? popular[0] ?? library[0];
+  const continueWatching = useMemo(() => {
+    const watching = library.filter((a) => a.status === 'Watching');
+    return (watching.length > 0 ? watching : trending).slice(0, 3);
+  }, [library, trending]);
+
+  if (loading && !featured) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <div className="glass-l2" style={{ height: 320, borderRadius: 28, opacity: 0.5 }} />
+        <LoadingGrid count={8} />
+      </div>
+    );
+  }
+
+  if (error && !featured) {
+    return (
+      <div className="glass-l2" style={{ padding: 28, borderRadius: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
+        <span className="micro-label" style={{ color: '#fb7185' }}>CONNECTION ERROR</span>
+        <h2 className="headline-lg">Unable to reach KAIROS backend</h2>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-secondary)' }}>{error}</p>
+        <button type="button" className="lqd-btn lqd-btn-primary" onClick={onRetry}>
+          <RefreshCw size={15} /> Retry Connection
+        </button>
+      </div>
+    );
+  }
+
+  if (!featured) {
+    return (
+      <div className="glass-l2" style={{ padding: 28, borderRadius: 24 }}>
+        <h2 className="headline-lg">No anime loaded yet</h2>
+        <p style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+          Start the backend server to fetch live anime from AniList and Kitsu.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
       <div className="home-hero-grid">
         <div className="hero-spotlight" onClick={() => onSelectAnime(featured.id)}>
-          <img className="hero-img" src={featured.artwork} alt={featured.title} />
+          <img
+            className="hero-img"
+            src={featured.bannerImage || featured.artwork}
+            alt={featured.title}
+          />
           <div className="hero-scrim" />
           <div className="hero-content">
             <span className="micro-label" style={{ color: '#fb7185' }}>
-              FEATURED SIMULCAST · {featured.studio}
+              TRENDING SPOTLIGHT · {featured.studio}
             </span>
             <h1 className="display-hero">{featured.title}</h1>
-            <p style={{ margin: 0, fontSize: 14, color: '#CBD5E1', lineHeight: 1.55 }}>
+            <p style={{ margin: 0, fontSize: 14, color: '#CBD5E1', lineHeight: 1.55, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
               {featured.synopsis}
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
@@ -55,7 +145,7 @@ export const HomeView: React.FC<{
                   onSelectAnime(featured.id);
                 }}
               >
-                <Play size={15} fill="currentColor" /> Watch Now
+                <Play size={15} fill="currentColor" /> Open Details
               </button>
               <button
                 type="button"
@@ -87,7 +177,7 @@ export const HomeView: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h2 className="title-lg">Jump Back In</h2>
             <span className="mono" style={{ fontSize: 11, color: 'var(--color-accent-primary)' }}>
-              {continueWatching.length} ACTIVE
+              {library.filter((a) => a.status === 'Watching').length} WATCHING
             </span>
           </div>
           {continueWatching.map((item) => (
@@ -103,13 +193,13 @@ export const HomeView: React.FC<{
 
       <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <h2 className="headline-lg">Picked For Tonight · Dynamic Atmospheres</h2>
+          <h2 className="headline-lg">Trending Now · Live AniList</h2>
           <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
-            Open any title to extract artwork lighting
+            Open any title for dynamic artwork atmosphere
           </span>
         </div>
         <div className="poster-grid">
-          {catalog.map((anime) => (
+          {trending.slice(0, 8).map((anime) => (
             <AnimePosterCard
               key={anime.id}
               anime={anime}
@@ -119,31 +209,98 @@ export const HomeView: React.FC<{
           ))}
         </div>
       </section>
+
+      {seasonal.length > 0 && (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <h2 className="headline-lg">This Season</h2>
+            <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+              {seasonal[0]?.season}
+            </span>
+          </div>
+          <div className="poster-grid">
+            {seasonal.slice(0, 8).map((anime) => (
+              <AnimePosterCard
+                key={anime.id}
+                anime={anime}
+                onSelect={onSelectAnime}
+                titleLang={settings.titleLanguage}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {recommendations.length > 0 && (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <h2 className="headline-lg">Acclaimed Recommendations</h2>
+            <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+              Top rated & popular
+            </span>
+          </div>
+          <div className="poster-grid">
+            {recommendations.slice(0, 8).map((anime) => (
+              <AnimePosterCard
+                key={anime.id}
+                anime={anime}
+                onSelect={onSelectAnime}
+                titleLang={settings.titleLanguage}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };
 
 export const DiscoverView: React.FC<{
-  catalog: AnimeEntry[];
+  initialItems: AnimeEntry[];
+  genres: string[];
   settings: AppSettings;
   onSelectAnime: (id: string) => void;
-}> = ({ catalog, settings, onSelectAnime }) => {
-  const [timeframe, setTimeframe] = useState<'24 Hours' | 'This Week' | 'All Time'>('24 Hours');
+}> = ({ initialItems, genres, settings, onSelectAnime }) => {
+  const [sort, setSort] = useState<'trending' | 'popular' | 'score' | 'newest'>('trending');
   const [seasonFilter, setSeasonFilter] = useState<string>('ALL');
   const [genreFilter, setGenreFilter] = useState<string>('All');
+  const [formatFilter, setFormatFilter] = useState<string>('All');
+  const [items, setItems] = useState<AnimeEntry[]>(initialItems);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const sorted = useMemo(() => {
-    const list = catalog.filter((a) => {
-      const seasonOk = seasonFilter === 'ALL' || a.season === seasonFilter;
-      const genreOk = genreFilter === 'All' || a.genres.includes(genreFilter);
-      return seasonOk && genreOk;
-    });
-    return [...list].sort((a, b) => {
-      if (timeframe === 'All Time') return a.ratedRank - b.ratedRank;
-      if (timeframe === 'This Week') return b.score - a.score;
-      return a.popularityRank - b.popularityRank;
-    });
-  }, [catalog, timeframe, seasonFilter, genreFilter]);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const [seasonName, yearStr] = seasonFilter === 'ALL' ? [undefined, undefined] : seasonFilter.split(' ');
+    fetchDiscoverAnime({
+      genre: genreFilter,
+      season: seasonName,
+      year: yearStr ? Number(yearStr) : undefined,
+      format: formatFilter,
+      sort,
+    })
+      .then((res) => {
+        if (!cancelled) setItems(res);
+      })
+      .catch((err) => {
+        if (!cancelled) setError((err as Error).message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sort, seasonFilter, genreFilter, formatFilter]);
+
+  const airingNow = useMemo(
+    () => items.filter((a) => a.nextAiring).slice(0, 2),
+    [items],
+  );
+
+  const genreChips = ['All', ...(genres.length ? genres.slice(0, 8) : ['Action', 'Fantasy', 'Sci-Fi', 'Drama', 'Comedy'])];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -153,43 +310,52 @@ export const DiscoverView: React.FC<{
           <h1 className="headline-lg">Trending &amp; Seasonal Discovery</h1>
         </div>
         <div className="chip-row">
-          {(['24 Hours', 'This Week', 'All Time'] as const).map((tf) => (
+          {(
+            [
+              ['trending', 'Trending'],
+              ['popular', 'Most Popular'],
+              ['score', 'Top Rated'],
+              ['newest', 'Newest'],
+            ] as const
+          ).map(([val, lbl]) => (
             <button
-              key={tf}
+              key={val}
               type="button"
-              className={`lqd-chip ${timeframe === tf ? 'selected' : ''}`}
-              onClick={() => setTimeframe(tf)}
+              className={`lqd-chip ${sort === val ? 'selected' : ''}`}
+              onClick={() => setSort(val)}
             >
-              {tf}
+              {lbl}
             </button>
           ))}
         </div>
       </div>
 
       {/* Live Airing Strip */}
-      <div
-        className="glass-l2"
-        style={{
-          padding: '14px 20px',
-          borderRadius: 18,
-          borderColor: 'rgba(34, 211, 238, 0.45)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <span style={{ fontSize: 13, fontWeight: 600 }}>
-          <Flame size={15} style={{ verticalAlign: 'text-bottom', marginRight: 6, color: '#22D3EE' }} />
-          AIRING TONIGHT · Crimson Eclipse Ep 19 (21:30 JST) · Neon Monorail Ep 10 (23:00 JST)
-        </span>
-        <span className="micro-label">LIVE SCHEDULE</span>
-      </div>
+      {airingNow.length > 0 && (
+        <div
+          className="glass-l2"
+          style={{
+            padding: '14px 20px',
+            borderRadius: 18,
+            borderColor: 'rgba(34, 211, 238, 0.45)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 600 }}>
+            <Flame size={15} style={{ verticalAlign: 'text-bottom', marginRight: 6, color: '#22D3EE' }} />
+            AIRING SCHEDULE · {airingNow.map((a) => `${a.title} (${a.nextAiring})`).join(' · ')}
+          </span>
+          <span className="micro-label">LIVE SCHEDULE</span>
+        </div>
+      )}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
         <div className="chip-row">
-          {['All', 'Dark Fantasy', 'Sci-Fi', 'Fantasy', 'Drama'].map((g) => (
+          {genreChips.map((g) => (
             <button
               key={g}
               type="button"
@@ -205,7 +371,8 @@ export const DiscoverView: React.FC<{
             ['ALL', 'All Seasons'],
             ['FALL 2026', 'Fall 2026'],
             ['SUMMER 2026', 'Summer 2026'],
-            ['WINTER 2027', 'Winter 2027'],
+            ['SPRING 2026', 'Spring 2026'],
+            ['WINTER 2026', 'Winter 2026'],
           ].map(([val, lbl]) => (
             <button
               key={val}
@@ -219,59 +386,101 @@ export const DiscoverView: React.FC<{
         </div>
       </div>
 
-      {/* Top 3 Leaderboard */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
-        {sorted.slice(0, 3).map((anime, idx) => (
-          <CompactListRow
-            key={anime.id}
-            anime={anime}
-            rankLabel={`#${String(idx + 1).padStart(2, '0')}`}
-            onSelect={onSelectAnime}
-          />
+      <div className="chip-row">
+        {['All', 'TV', 'MOVIE', 'OVA'].map((f) => (
+          <button
+            key={f}
+            type="button"
+            className={`lqd-chip ${formatFilter === f ? 'selected' : ''}`}
+            onClick={() => setFormatFilter(f)}
+          >
+            {f}
+          </button>
         ))}
       </div>
 
-      <div className="poster-grid">
-        {sorted.map((anime) => (
-          <AnimePosterCard
-            key={anime.id}
-            anime={anime}
-            onSelect={onSelectAnime}
-            titleLang={settings.titleLanguage}
-          />
-        ))}
-      </div>
+      {error && (
+        <div className="glass-l2" style={{ padding: 14, borderRadius: 16, color: '#fb7185', fontSize: 13 }}>
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <LoadingGrid count={8} />
+      ) : items.length === 0 ? (
+        <div className="glass-l2" style={{ padding: 28, borderRadius: 20, textAlign: 'center' }}>
+          <p style={{ margin: 0, color: 'var(--color-text-secondary)' }}>
+            No anime matched those filters. Try resetting season or genre.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
+            {items.slice(0, 3).map((anime, idx) => (
+              <CompactListRow
+                key={anime.id}
+                anime={anime}
+                rankLabel={`#${String(idx + 1).padStart(2, '0')}`}
+                onSelect={onSelectAnime}
+              />
+            ))}
+          </div>
+
+          <div className="poster-grid">
+            {items.map((anime) => (
+              <AnimePosterCard
+                key={anime.id}
+                anime={anime}
+                onSelect={onSelectAnime}
+                titleLang={settings.titleLanguage}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 };
 
 export const SearchView: React.FC<{
-  catalog: AnimeEntry[];
+  fallbackCatalog: AnimeEntry[];
+  genres: string[];
   query: string;
   onQueryChange: (q: string) => void;
   settings: AppSettings;
   onSelectAnime: (id: string) => void;
-}> = ({ catalog, query, onQueryChange, settings, onSelectAnime }) => {
+}> = ({ fallbackCatalog, genres, query, onQueryChange, settings, onSelectAnime }) => {
   const [genre, setGenre] = useState<string>('All');
   const [format, setFormat] = useState<string>('All');
   const [atmosphere, setAtmosphere] = useState<string>('All');
   const [showFilterModal, setShowFilterModal] = useState(false);
+  const [results, setResults] = useState<AnimeEntry[]>(fallbackCatalog);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError(null);
+      searchAnimeApi({
+        q: query.trim() || undefined,
+        genre,
+        format,
+        sort: query.trim() ? 'popular' : 'trending',
+      })
+        .then((res) => setResults(res))
+        .catch((err) => setError((err as Error).message))
+        .finally(() => setLoading(false));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, genre, format]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return catalog.filter((a) => {
-      const qMatch =
-        !q ||
-        a.title.toLowerCase().includes(q) ||
-        a.studio.toLowerCase().includes(q) ||
-        a.genres.some((g) => g.toLowerCase().includes(q)) ||
-        a.atmosphereKey.includes(q);
-      const gMatch = genre === 'All' || a.genres.includes(genre);
-      const fMatch = format === 'All' || a.format === format;
-      const aMatch = atmosphere === 'All' || a.atmosphereKey === atmosphere;
-      return qMatch && gMatch && fMatch && aMatch;
-    });
-  }, [catalog, query, genre, format, atmosphere]);
+    if (atmosphere === 'All') return results;
+    return results.filter((a) => a.atmosphereKey === atmosphere);
+  }, [results, atmosphere]);
+
+  const genreList = ['All', ...(genres.length ? genres.slice(0, 7) : ['Action', 'Adventure', 'Sci-Fi', 'Fantasy', 'Drama'])];
 
   return (
     <div className="search-layout">
@@ -295,7 +504,7 @@ export const SearchView: React.FC<{
         <div>
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>GENRE</div>
           <div className="chip-row">
-            {['All', 'Dark Fantasy', 'Action', 'Sci-Fi', 'Fantasy', 'Drama'].map((g) => (
+            {genreList.map((g) => (
               <button
                 key={g}
                 type="button"
@@ -311,7 +520,7 @@ export const SearchView: React.FC<{
         <div>
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>FORMAT</div>
           <div className="chip-row">
-            {['All', 'TV', 'Movie', 'OVA'].map((f) => (
+            {['All', 'TV', 'MOVIE', 'OVA'].map((f) => (
               <button
                 key={f}
                 type="button"
@@ -351,8 +560,8 @@ export const SearchView: React.FC<{
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <h1 className="headline-lg">
-              {filtered.length} {filtered.length === 1 ? 'Result' : 'Results'}
-              {query ? ` for "${query}"` : ' · Explore by Atmosphere'}
+              {loading ? 'Searching AniList, Kitsu & MAL...' : `${filtered.length} ${filtered.length === 1 ? 'Result' : 'Results'}`}
+              {query && !loading ? ` for "${query}"` : ''}
             </h1>
           </div>
           <button
@@ -364,16 +573,48 @@ export const SearchView: React.FC<{
           </button>
         </div>
 
-        <div className="poster-grid">
-          {filtered.map((anime) => (
-            <AnimePosterCard
-              key={anime.id}
-              anime={anime}
-              onSelect={onSelectAnime}
-              titleLang={settings.titleLanguage}
-            />
-          ))}
-        </div>
+        {/* Search suggestions when typing */}
+        {query.trim().length >= 2 && results.length > 0 && (
+          <div className="chip-row">
+            {results.slice(0, 5).map((sug) => (
+              <button
+                key={`sug-${sug.id}`}
+                type="button"
+                className="lqd-chip"
+                onClick={() => onSelectAnime(sug.id)}
+              >
+                {sug.title}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {error && (
+          <div className="glass-l2" style={{ padding: 14, borderRadius: 16, color: '#fb7185', fontSize: 13 }}>
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <LoadingGrid count={8} />
+        ) : filtered.length === 0 ? (
+          <div className="glass-l2" style={{ padding: 28, borderRadius: 20, textAlign: 'center' }}>
+            <p style={{ margin: 0, color: 'var(--color-text-secondary)' }}>
+              No matching anime found across providers.
+            </p>
+          </div>
+        ) : (
+          <div className="poster-grid">
+            {filtered.map((anime) => (
+              <AnimePosterCard
+                key={anime.id}
+                anime={anime}
+                onSelect={onSelectAnime}
+                titleLang={settings.titleLanguage}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {showFilterModal && (
@@ -420,89 +661,204 @@ export const SearchView: React.FC<{
 };
 
 export const LibraryView: React.FC<{
-  catalog: AnimeEntry[];
+  library: AnimeEntry[];
   history: WatchHistoryItem[];
+  conflicts: SyncConflict[];
   settings: AppSettings;
   onSelectAnime: (id: string) => void;
-}> = ({ catalog, history, settings, onSelectAnime }) => {
-  const [segment, setSegment] = useState<'All' | WatchStatus | 'History'>('All');
+  onResolveConflict: (conflictId: string, choice: 'keep_local' | 'keep_remote' | 'merge') => void;
+  onExportJson: () => void;
+  onImportJson: (entries: unknown[]) => void;
+}> = ({
+  library,
+  history,
+  conflicts,
+  settings,
+  onSelectAnime,
+  onResolveConflict,
+  onExportJson,
+  onImportJson,
+}) => {
+  const [segment, setSegment] = useState<'All' | WatchStatus | 'Favourites' | 'History'>('All');
   const [listTag, setListTag] = useState<string>('All');
+  const [sortBy, setSortBy] = useState<'updated' | 'score' | 'title' | 'progress'>('updated');
 
   const items = useMemo(() => {
-    return catalog.filter((a) => {
-      const segOk = segment === 'All' || segment === 'History' || a.status === segment;
+    const base = library.filter((a) => {
+      const segOk =
+        segment === 'All' ||
+        segment === 'History' ||
+        (segment === 'Favourites' ? Boolean(a.isFavourite) : a.status === segment);
       const tagOk = listTag === 'All' || a.customLists.includes(listTag);
       return segOk && tagOk;
     });
-  }, [catalog, segment, listTag]);
+    const copy = [...base];
+    if (sortBy === 'score') copy.sort((a, b) => (b.personalRating ?? b.score) - (a.personalRating ?? a.score));
+    else if (sortBy === 'title') copy.sort((a, b) => a.title.localeCompare(b.title));
+    else if (sortBy === 'progress') copy.sort((a, b) => b.watchedEpisodes - a.watchedEpisodes);
+    return copy;
+  }, [library, segment, listTag, sortBy]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 14 }}>
         <div>
-          <span className="micro-label">PERSONAL COLLECTION · ANILIST SYNC</span>
-          <h1 className="headline-lg">My Watchlist &amp; History</h1>
+          <span className="micro-label">UNIFIED ANIME LIBRARY</span>
+          <h1 className="headline-lg">My Watchlist &amp; History ({library.length})</h1>
         </div>
-        <div className="segmented-pill">
-          {(['All', 'Watching', 'Plan to Watch', 'Completed', 'History'] as const).map((seg) => (
-            <button
-              key={seg}
-              type="button"
-              className={`seg-item ${segment === seg ? 'active' : ''}`}
-              onClick={() => setSegment(seg)}
-            >
-              {seg}
-            </button>
-          ))}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="lqd-chip" onClick={onExportJson}>
+            <Download size={13} style={{ marginRight: 5 }} /> Export JSON
+          </button>
+          <label className="lqd-chip" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Upload size={13} /> Import JSON
+            <input
+              type="file"
+              accept="application/json"
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try {
+                  const parsed = JSON.parse(await f.text());
+                  const entries = Array.isArray(parsed) ? parsed : parsed.entries;
+                  if (Array.isArray(entries)) onImportJson(entries);
+                } catch {
+                  // ignore malformed JSON
+                }
+              }}
+            />
+          </label>
         </div>
       </div>
 
-      {segment === 'History' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {history.map((h) => (
-            <div
-              key={h.id}
-              className="compact-row glass-l2"
-              onClick={() => onSelectAnime(h.animeId)}
-            >
-              <img
-                src={h.artwork}
-                alt={h.animeTitle}
-                style={{ width: 46, height: 60, borderRadius: 10, objectFit: 'cover' }}
-              />
-              <div style={{ flex: 1 }}>
-                <span className="micro-label">{h.timestamp}</span>
-                <div style={{ fontSize: 14, fontWeight: 700 }}>{h.action}</div>
-                <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{h.detail}</div>
+      {/* Sync Conflicts Banner */}
+      {conflicts.length > 0 && (
+        <div className="glass-l2" style={{ padding: 18, borderRadius: 20, borderColor: '#fb7185' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+            <AlertTriangle size={18} color="#fb7185" />
+            <strong style={{ fontSize: 14 }}>
+              {conflicts.length} Sync Conflict{conflicts.length > 1 ? 's' : ''} Need Your Decision
+            </strong>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {conflicts.map((c) => (
+              <div key={c.id} className="compact-row glass-l1" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{c.animeTitle} ({c.provider.toUpperCase()})</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                    Local: {c.localSnapshot.status} · EP {c.localSnapshot.watchedEpisodes} | Remote: {c.remoteSnapshot.status} · EP {c.remoteSnapshot.watchedEpisodes}
+                  </div>
+                </div>
+                <div className="chip-row">
+                  <button type="button" className="lqd-chip selected" onClick={() => onResolveConflict(c.id, 'keep_local')}>
+                    Keep Local
+                  </button>
+                  <button type="button" className="lqd-chip" onClick={() => onResolveConflict(c.id, 'keep_remote')}>
+                    Use {c.provider.toUpperCase()}
+                  </button>
+                  <button type="button" className="lqd-chip" onClick={() => onResolveConflict(c.id, 'merge')}>
+                    Merge (Max EP)
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
+      )}
+
+      <div className="segmented-pill" style={{ flexWrap: 'wrap' }}>
+        {(['All', 'Watching', 'Completed', 'Planning to Watch', 'On Hold', 'Dropped', 'Favourites', 'History'] as const).map((seg) => (
+          <button
+            key={seg}
+            type="button"
+            className={`seg-item ${segment === seg ? 'active' : ''}`}
+            onClick={() => setSegment(seg)}
+          >
+            {seg}
+          </button>
+        ))}
+      </div>
+
+      {segment === 'History' ? (
+        history.length === 0 ? (
+          <div className="glass-l2" style={{ padding: 28, borderRadius: 20, textAlign: 'center', color: 'var(--color-text-muted)' }}>
+            No tracking activity recorded yet.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {history.map((h) => (
+              <div
+                key={h.id}
+                className="compact-row glass-l2"
+                onClick={() => onSelectAnime(h.animeId)}
+              >
+                <img
+                  src={h.artwork}
+                  alt={h.animeTitle}
+                  style={{ width: 46, height: 60, borderRadius: 10, objectFit: 'cover' }}
+                />
+                <div style={{ flex: 1 }}>
+                  <span className="micro-label">{h.timestamp}</span>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>{h.action}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{h.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
       ) : (
         <>
-          <div className="chip-row">
-            {['All', 'Priority', 'Weekend Binge', 'Sakuga Essentials', 'Atmospheric Fantasy'].map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                className={`lqd-chip ${listTag === tag ? 'selected' : ''}`}
-                onClick={() => setListTag(tag)}
-              >
-                {tag}
-              </button>
-            ))}
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12 }}>
+            <div className="chip-row">
+              {['All', 'Priority', 'Weekend Binge', 'Sakuga Essentials', 'Atmospheric Fantasy'].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className={`lqd-chip ${listTag === tag ? 'selected' : ''}`}
+                  onClick={() => setListTag(tag)}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+            <div className="chip-row">
+              {(
+                [
+                  ['updated', 'Recent'],
+                  ['score', 'Rating'],
+                  ['progress', 'Episodes'],
+                  ['title', 'A-Z'],
+                ] as const
+              ).map(([sVal, sLbl]) => (
+                <button
+                  key={sVal}
+                  type="button"
+                  className={`lqd-chip ${sortBy === sVal ? 'selected' : ''}`}
+                  onClick={() => setSortBy(sVal)}
+                >
+                  {sLbl}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="poster-grid">
-            {items.map((anime) => (
-              <AnimePosterCard
-                key={anime.id}
-                anime={anime}
-                onSelect={onSelectAnime}
-                titleLang={settings.titleLanguage}
-              />
-            ))}
-          </div>
+          {items.length === 0 ? (
+            <div className="glass-l2" style={{ padding: 28, borderRadius: 20, textAlign: 'center', color: 'var(--color-text-muted)' }}>
+              Your {segment === 'All' ? 'library' : segment} list is empty. Open any anime from Home, Discover, or Search to start tracking.
+            </div>
+          ) : (
+            <div className="poster-grid">
+              {items.map((anime) => (
+                <AnimePosterCard
+                  key={anime.id}
+                  anime={anime}
+                  onSelect={onSelectAnime}
+                  titleLang={settings.titleLanguage}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -523,7 +879,7 @@ export const CollectionsView: React.FC<{
           key={col.id}
           className="bento-card glass-l2"
           style={{ background: col.bg, borderColor: `${col.accent}55` }}
-          onClick={() => onFilterAtmosphere(col.key)}
+          onClick={() => onFilterAtmosphere(col.filterGenre)}
         >
           <img src={col.artwork} alt={col.title} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -535,7 +891,7 @@ export const CollectionsView: React.FC<{
             </h2>
             <p style={{ margin: 0, fontSize: 13, color: '#CBD5E1' }}>{col.subtitle}</p>
             <span style={{ fontSize: 12, fontWeight: 700, color: col.accent }}>
-              Explore Atmosphere →
+              Explore {col.filterGenre} →
             </span>
           </div>
         </div>
@@ -545,15 +901,19 @@ export const CollectionsView: React.FC<{
 );
 
 export const StatsAndProfileView: React.FC<{
-  catalog: AnimeEntry[];
+  library: AnimeEntry[];
+  providers: ProviderConnectionView[];
   theme: 'dark' | 'light';
   onSelectAnime: (id: string) => void;
   onNavigate: (tab: TabRoute) => void;
-}> = ({ catalog, theme, onSelectAnime, onNavigate }) => {
-  const totalEpisodes = catalog.reduce((s, a) => s + a.watchedEpisodes, 0);
-  const completedCount = catalog.filter((a) => a.status === 'Completed').length;
+}> = ({ library, providers, theme, onSelectAnime, onNavigate }) => {
+  const totalEpisodes = library.reduce((s, a) => s + a.watchedEpisodes, 0);
+  const completedCount = library.filter((a) => a.status === 'Completed').length;
+  const ratedEntries = library.filter((a) => (a.personalRating ?? 0) > 0);
   const meanScore =
-    catalog.reduce((s, a) => s + a.score, 0) / Math.max(1, catalog.length);
+    ratedEntries.length > 0
+      ? ratedEntries.reduce((s, a) => s + (a.personalRating ?? 0), 0) / ratedEntries.length
+      : library.reduce((s, a) => s + a.score, 0) / Math.max(1, library.length);
   const daysWatched = ((totalEpisodes * 24) / 60 / 24).toFixed(1);
 
   const statPalette =
@@ -563,7 +923,7 @@ export const StatsAndProfileView: React.FC<{
 
   const genreCounts = useMemo(() => {
     const map = new Map<string, number>();
-    catalog.forEach((a) =>
+    library.forEach((a) =>
       a.genres.forEach((g) => map.set(g, (map.get(g) ?? 0) + Math.max(1, a.watchedEpisodes))),
     );
     const total = [...map.values()].reduce((s, v) => s + v, 0) || 1;
@@ -579,7 +939,11 @@ export const StatsAndProfileView: React.FC<{
         pct: Math.round((val / total) * 100),
         color: palette[idx % palette.length],
       }));
-  }, [catalog, theme]);
+  }, [library, theme]);
+
+  const connectedNames = providers.filter((p) => p.connected).map((p) => p.displayName);
+  const favs = library.filter((a) => a.isFavourite);
+  const showcase = (favs.length > 0 ? favs : library).slice(0, 4);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -598,7 +962,7 @@ export const StatsAndProfileView: React.FC<{
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <img
             src="/art/avatar.jpg"
-            alt="Akira_Dev"
+            alt="Kairos User"
             style={{
               width: 68,
               height: 68,
@@ -608,9 +972,11 @@ export const StatsAndProfileView: React.FC<{
             }}
           />
           <div>
-            <h1 className="headline-lg">Akira_Dev</h1>
+            <h1 className="headline-lg">Kairos_User</h1>
             <span style={{ fontSize: 13, color: 'var(--color-accent-primary)' }}>
-              AniList · MAL · Simkl Synced
+              {connectedNames.length > 0
+                ? `Synced: ${connectedNames.join(' · ')}`
+                : 'Local Unified Library (Connect trackers in Settings)'}
             </span>
           </div>
         </div>
@@ -645,48 +1011,63 @@ export const StatsAndProfileView: React.FC<{
       <div className="detail-columns">
         <div className="glass-l2" style={{ borderRadius: 24, padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <span className="micro-label">GENRE AFFINITY (LIVE TELEMETRY)</span>
-          {genreCounts.map((g) => (
-            <div key={g.name} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600 }}>
-                <span>{g.name}</span>
-                <span className="mono" style={{ color: g.color }}>
-                  {g.pct}%
-                </span>
+          {genreCounts.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-muted)' }}>
+              Add anime to your library to compute live genre affinity.
+            </p>
+          ) : (
+            genreCounts.map((g) => (
+              <div key={g.name} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600 }}>
+                  <span>{g.name}</span>
+                  <span className="mono" style={{ color: g.color }}>
+                    {g.pct}%
+                  </span>
+                </div>
+                <div className="mini-progress-track" style={{ height: 8 }}>
+                  <div
+                    className="mini-progress-fill"
+                    style={{ width: `${g.pct}%`, background: g.color }}
+                  />
+                </div>
               </div>
-              <div className="mini-progress-track" style={{ height: 8 }}>
-                <div
-                  className="mini-progress-fill"
-                  style={{ width: `${g.pct}%`, background: g.color }}
-                />
-              </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
 
         <div className="glass-l2" style={{ borderRadius: 24, padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="micro-label">FAVORITE SHOWCASE</span>
+            <span className="micro-label">
+              <Heart size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              FAVORITE SHOWCASE
+            </span>
             <button type="button" className="lqd-chip" onClick={() => onNavigate('settings')}>
-              Engine Settings
+              Sync & Settings
             </button>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-            {catalog.slice(0, 4).map((a) => (
-              <img
-                key={a.id}
-                src={a.artwork}
-                alt={a.title}
-                onClick={() => onSelectAnime(a.id)}
-                style={{
-                  width: '100%',
-                  aspectRatio: '2 / 3',
-                  objectFit: 'cover',
-                  borderRadius: 12,
-                  cursor: 'pointer',
-                }}
-              />
-            ))}
-          </div>
+          {showcase.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-muted)' }}>
+              Mark anime as favourite or add entries to feature them here.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+              {showcase.map((a) => (
+                <img
+                  key={a.id}
+                  src={a.artwork}
+                  alt={a.title}
+                  onClick={() => onSelectAnime(a.id)}
+                  style={{
+                    width: '100%',
+                    aspectRatio: '2 / 3',
+                    objectFit: 'cover',
+                    borderRadius: 12,
+                    cursor: 'pointer',
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -695,11 +1076,36 @@ export const StatsAndProfileView: React.FC<{
 
 export const SettingsView: React.FC<{
   settings: AppSettings;
+  providers: ProviderConnectionView[];
+  conflictPolicy: ConflictPolicy;
+  syncBusy: boolean;
+  syncMessage: string | null;
   onUpdateSettings: (next: Partial<AppSettings>) => void;
-  onResetDemo: () => void;
-}> = ({ settings, onUpdateSettings, onResetDemo }) => {
+  onConnectOAuth: (provider: 'anilist' | 'mal') => void;
+  onLoginKitsu: (username: string, password: string) => Promise<void>;
+  onDisconnectProvider: (provider: 'anilist' | 'mal' | 'kitsu') => void;
+  onSyncProvider: (provider: 'anilist' | 'mal' | 'kitsu', direction: 'import' | 'export' | 'bidirectional') => void;
+  onSyncAll: () => void;
+  onChangePolicy: (policy: ConflictPolicy) => void;
+}> = ({
+  settings,
+  providers,
+  conflictPolicy,
+  syncBusy,
+  syncMessage,
+  onUpdateSettings,
+  onConnectOAuth,
+  onLoginKitsu,
+  onDisconnectProvider,
+  onSyncProvider,
+  onSyncAll,
+  onChangePolicy,
+}) => {
   const [customPreview, setCustomPreview] = useState<string | null>(null);
   const [customAtmo, setCustomAtmo] = useState<ExtractedAtmosphere | null>(null);
+  const [kitsuUser, setKitsuUser] = useState('');
+  const [kitsuPass, setKitsuPass] = useState('');
+  const [kitsuErr, setKitsuErr] = useState<string | null>(null);
 
   const handleTestImage = async (src: string) => {
     setCustomPreview(src);
@@ -710,8 +1116,155 @@ export const SettingsView: React.FC<{
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <div>
-        <span className="micro-label">PREFERENCES &amp; LIQUID ENGINE</span>
-        <h1 className="headline-lg">Appearance &amp; Liquid AI Engine</h1>
+        <span className="micro-label">SYNC PROVIDERS &amp; LIQUID ENGINE</span>
+        <h1 className="headline-lg">Trackers, Sync &amp; Liquid AI Engine</h1>
+      </div>
+
+      {/* Connected Providers & Sync Controls */}
+      <div className="glass-l2" style={{ borderRadius: 24, padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+          <div>
+            <span className="micro-label">CROSS-PLATFORM ANIME SYNC</span>
+            <h2 className="title-lg" style={{ marginTop: 4 }}>AniList · MyAnimeList · Kitsu</h2>
+          </div>
+          <button
+            type="button"
+            className="lqd-btn lqd-btn-primary"
+            disabled={syncBusy}
+            onClick={onSyncAll}
+          >
+            <RefreshCw size={14} /> {syncBusy ? 'Syncing...' : 'Sync All Connected'}
+          </button>
+        </div>
+
+        {syncMessage && (
+          <div className="glass-l1" style={{ padding: '10px 14px', borderRadius: 12, fontSize: 12, color: 'var(--color-accent-primary)' }}>
+            {syncMessage}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>Conflict Source-of-Truth Policy</div>
+            <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+              Never silently overwrite diverging progress
+            </div>
+          </div>
+          <div className="chip-row">
+            {(
+              [
+                ['ask', 'Ask Me'],
+                ['prefer_local', 'Prefer KAIROS'],
+                ['prefer_remote', 'Prefer Provider'],
+              ] as const
+            ).map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                className={`lqd-chip ${conflictPolicy === val ? 'selected' : ''}`}
+                onClick={() => onChangePolicy(val)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 14 }}>
+          {providers.map((p) => (
+            <div key={p.provider} className="glass-l1" style={{ padding: 16, borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 15 }}>{p.displayName}</strong>
+                <span
+                  className="lqd-chip"
+                  style={{
+                    borderColor: p.connected ? '#6ee7b7' : undefined,
+                    color: p.connected ? '#6ee7b7' : 'var(--color-text-muted)',
+                  }}
+                >
+                  {p.connected ? `✓ ${p.externalUsername || 'Connected'}` : p.status}
+                </span>
+              </div>
+
+              <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                Last Sync: {p.lastSyncAt ? new Date(p.lastSyncAt).toLocaleString() : 'Never'}
+              </div>
+
+              {p.missingEnvVars.length > 0 && (
+                <div style={{ fontSize: 11, color: '#fcd34d' }}>
+                  Configure {p.missingEnvVars.join(', ')} in <code>backend/.env</code> to enable user OAuth.
+                </div>
+              )}
+
+              {p.connected ? (
+                <div className="chip-row">
+                  <button type="button" className="lqd-chip selected" disabled={syncBusy} onClick={() => onSyncProvider(p.provider, 'bidirectional')}>
+                    Sync Now
+                  </button>
+                  <button type="button" className="lqd-chip" disabled={syncBusy} onClick={() => onSyncProvider(p.provider, 'import')}>
+                    Import
+                  </button>
+                  <button type="button" className="lqd-chip" disabled={syncBusy} onClick={() => onSyncProvider(p.provider, 'export')}>
+                    Export
+                  </button>
+                  <button
+                    type="button"
+                    className="lqd-chip"
+                    style={{ color: '#fb7185' }}
+                    onClick={() => onDisconnectProvider(p.provider)}
+                  >
+                    <Unlink size={12} style={{ marginRight: 4 }} /> Disconnect
+                  </button>
+                </div>
+              ) : p.provider === 'kitsu' ? (
+                <form
+                  style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setKitsuErr(null);
+                    try {
+                      await onLoginKitsu(kitsuUser, kitsuPass);
+                      setKitsuPass('');
+                    } catch (err) {
+                      setKitsuErr((err as Error).message);
+                    }
+                  }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Kitsu email or username"
+                    value={kitsuUser}
+                    onChange={(e) => setKitsuUser(e.target.value)}
+                    className="glass-l2"
+                    style={{ borderRadius: 10, padding: '7px 10px', fontSize: 12 }}
+                  />
+                  <input
+                    type="password"
+                    placeholder="Kitsu password (used once for OAuth token)"
+                    value={kitsuPass}
+                    onChange={(e) => setKitsuPass(e.target.value)}
+                    className="glass-l2"
+                    style={{ borderRadius: 10, padding: '7px 10px', fontSize: 12 }}
+                  />
+                  {kitsuErr && <div style={{ fontSize: 11, color: '#fb7185' }}>{kitsuErr}</div>}
+                  <button type="submit" className="lqd-btn lqd-btn-primary" style={{ padding: '7px 12px', fontSize: 12 }}>
+                    <Link2 size={13} /> Connect Kitsu
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="lqd-btn lqd-btn-primary"
+                  disabled={!p.configured}
+                  style={{ padding: '8px 14px', fontSize: 12 }}
+                  onClick={() => onConnectOAuth(p.provider as 'anilist' | 'mal')}
+                >
+                  <Link2 size={13} /> Connect {p.displayName} OAuth
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="detail-columns">
@@ -756,6 +1309,22 @@ export const SettingsView: React.FC<{
               onClick={() => onUpdateSettings({ dynamicAura: !settings.dynamicAura })}
             >
               {settings.dynamicAura ? 'Enabled' : 'Disabled'}
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>Auto-Push Progress Updates</div>
+              <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
+                Push episode updates immediately to connected trackers
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`lqd-chip ${settings.autoSync ? 'selected' : ''}`}
+              onClick={() => onUpdateSettings({ autoSync: !settings.autoSync })}
+            >
+              {settings.autoSync ? 'Enabled' : 'Manual Only'}
             </button>
           </div>
 
@@ -816,10 +1385,6 @@ export const SettingsView: React.FC<{
               ))}
             </div>
           </div>
-
-          <button type="button" className="lqd-btn lqd-btn-outline" onClick={onResetDemo}>
-            <RefreshCw size={14} /> Reset Local Watch Progress
-          </button>
         </div>
 
         {/* Live Artwork Color Extractor Lab */}

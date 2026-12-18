@@ -127,6 +127,13 @@ interface Bucket {
   bSum: number;
 }
 
+function resolveCorsSafeImageUrl(imageUrl: string): string {
+  if (/^https?:\/\//i.test(imageUrl)) {
+    return `/api/artwork/proxy?url=${encodeURIComponent(imageUrl)}`;
+  }
+  return imageUrl;
+}
+
 /**
  * Extracts dominant ambient + luminous accent atmosphere directly from image pixels
  * using an offscreen HTML5 Canvas and HSL-weighted hue quantization.
@@ -140,12 +147,13 @@ export async function extractArtworkAtmosphere(
   }
 
   try {
+    const safeUrl = resolveCorsSafeImageUrl(imageUrl);
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.crossOrigin = 'anonymous';
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Image load failed'));
-      el.src = imageUrl;
+      el.src = safeUrl;
     });
 
     const size = 64;

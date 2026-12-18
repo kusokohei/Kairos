@@ -19,10 +19,11 @@
 
 ```text
 KAIROS
+├── backend/                  # Node.js + TypeScript + SQLite API, OAuth2/PKCE, Artwork & Sync Engine
 ├── android/                  # Kotlin + Jetpack Compose + Material 3 Expressive Android app
 ├── web/                      # Vite + React + TypeScript responsive Desktop & Mobile Web app
 ├── design-assets/            # Original anime artworks, Figma state, and verification renders
-├── docs/                     # Architecture notes and verified Web screenshots
+├── docs/                     # Architecture notes, API credential setup (SETUP.md), and screenshots
 ├── .github/workflows/        # Automated GitHub Release workflow (Web dist + Android APK)
 └── README.md
 ```
@@ -30,6 +31,17 @@ KAIROS
 ---
 
 ## Setup & Run
+
+See [docs/SETUP.md](docs/SETUP.md) for full API credential instructions (AniList, MyAnimeList PKCE, Kitsu, TMDB).
+
+### Backend (`backend/`)
+```powershell
+cd backend
+npm install
+copy .env.example .env
+npm run dev      # Starts API on http://localhost:8787
+npm test         # Run backend unit & integration tests
+```
 
 ### Web (`web/`)
 ```powershell

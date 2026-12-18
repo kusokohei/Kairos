@@ -223,7 +223,7 @@ export const INITIAL_ANIME_CATALOG: AnimeEntry[] = [
     source: 'Original',
     totalEpisodes: 24,
     watchedEpisodes: 0,
-    status: 'Plan to Watch',
+    status: 'Planning to Watch',
     customLists: ['Priority'],
     genres: ['Sci-Fi', 'Action', 'Mystery'],
     synopsis:
@@ -279,7 +279,7 @@ export const INITIAL_ANIME_CATALOG: AnimeEntry[] = [
     source: 'Original',
     totalEpisodes: 6,
     watchedEpisodes: 0,
-    status: 'Plan to Watch',
+    status: 'Planning to Watch',
     customLists: ['Weekend Binge'],
     genres: ['Slice of Life', 'Drama'],
     synopsis:

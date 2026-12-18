@@ -245,6 +245,8 @@ object AnimeRepository {
             .putBoolean("dynamicAura", settings.dynamicAura)
             .putBoolean("glassBlur", settings.glassBlurEnabled)
             .putBoolean("motion", settings.expressiveMotion)
+            .putBoolean("autoSync", settings.autoSync)
+            .putString("backendUrl", settings.backendUrl)
             .apply()
     }
 
@@ -255,6 +257,8 @@ object AnimeRepository {
             dynamicAura = p.getBoolean("dynamicAura", true),
             glassBlurEnabled = p.getBoolean("glassBlur", true),
             expressiveMotion = p.getBoolean("motion", true),
+            autoSync = p.getBoolean("autoSync", true),
+            backendUrl = p.getString("backendUrl", "http://10.0.2.2:8787") ?: "http://10.0.2.2:8787",
         )
     }
 

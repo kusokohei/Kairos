@@ -3,7 +3,12 @@ package com.kairos.liquidai.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.runtime.LaunchedEffect
+import com.kairos.liquidai.ui.components.AnimeArtworkImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,15 +85,23 @@ fun AnimeDetailScreen(
     dynamicAuraEnabled: Boolean,
     expressiveMotion: Boolean,
     onBack: () -> Unit,
-    onUpdateProgress: (Int, WatchStatus) -> Unit,
+    onUpdateEntry: (Int, WatchStatus, Double?, Boolean?, String?) -> Unit,
     onToggleCustomList: (String) -> Unit,
     onAddComment: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val palette = LocalLiquidPalette.current
 
-    val extracted = remember(anime.artworkRes) {
-        ArtworkColorExtractor.extractFromDrawable(context, anime.artworkRes, anime.atmosphereKey)
+    var extracted by remember(anime.id) {
+        mutableStateOf(ArtworkColorExtractor.extractFromDrawable(context, anime.artworkRes, anime.atmosphereKey))
+    }
+    LaunchedEffect(anime.id, anime.artworkUrl) {
+        extracted = ArtworkColorExtractor.extractFromUrlOrDrawable(
+            context = context,
+            imageUrl = anime.artworkUrl,
+            fallbackResId = anime.artworkRes,
+            fallbackKey = anime.atmosphereKey,
+        )
     }
 
     val animatedBg by animateColorAsState(
@@ -112,16 +125,15 @@ fun AnimeDetailScreen(
             .fillMaxSize()
             .background(animatedBg),
     ) {
-        // Blurred Artwork Backdrop + Atmospheric Scrim
-        Image(
-            painter = painterResource(id = anime.artworkRes),
+        // Blurred Artwork Backdrop (Wide Banner when available) + Atmospheric Scrim
+        AnimeArtworkImage(
+            url = anime.bannerUrl ?: anime.artworkUrl,
+            fallbackRes = anime.artworkRes,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(380.dp)
                 .blur(20.dp),
-            alpha = 0.55f,
         )
         Box(
             modifier = Modifier
@@ -165,16 +177,44 @@ fun AnimeDetailScreen(
                         }
                     }
 
-                    LiquidGlassSurface(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clickable { showProgressDialog = true },
-                        level = LiquidGlassLevel.CLEAR,
-                        shape = CircleShape,
-                        accentRim = animatedAccent,
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Edit, "Update Progress", tint = LiquidTokens.Pearl50, modifier = Modifier.size(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clickable {
+                                    onUpdateEntry(
+                                        anime.watchedEpisodes,
+                                        anime.status,
+                                        anime.personalRating,
+                                        !anime.isFavourite,
+                                        anime.notes,
+                                    )
+                                },
+                            level = LiquidGlassLevel.CLEAR,
+                            shape = CircleShape,
+                            accentRim = if (anime.isFavourite) LiquidTokens.Crimson400 else animatedAccent,
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (anime.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = "Favourite",
+                                    tint = if (anime.isFavourite) LiquidTokens.Crimson400 else LiquidTokens.Pearl50,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clickable { showProgressDialog = true },
+                            level = LiquidGlassLevel.CLEAR,
+                            shape = CircleShape,
+                            accentRim = animatedAccent,
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Edit, "Update Progress", tint = LiquidTokens.Pearl50, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -187,10 +227,10 @@ fun AnimeDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    Image(
-                        painter = painterResource(id = anime.artworkRes),
+                    AnimeArtworkImage(
+                        url = anime.artworkUrl,
+                        fallbackRes = anime.artworkRes,
                         contentDescription = anime.title,
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(116.dp, 166.dp)
                             .clip(RoundedCornerShape(20.dp))
@@ -236,7 +276,11 @@ fun AnimeDetailScreen(
                     ) {
                         Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(anime.status.label.uppercase(), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            text = if (anime.inLibrary) anime.status.label.uppercase() else "ADD TO LIBRARY",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                        )
                     }
 
                     LiquidGlassSurface(
@@ -343,9 +387,12 @@ fun AnimeDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    onUpdateProgress(
+                                    onUpdateEntry(
                                         ep.number,
                                         if (ep.number >= anime.totalEpisodes) WatchStatus.COMPLETED else WatchStatus.WATCHING,
+                                        anime.personalRating,
+                                        anime.isFavourite,
+                                        anime.notes,
                                     )
                                 },
                             level = LiquidGlassLevel.FROSTED,
@@ -398,9 +445,12 @@ fun AnimeDetailScreen(
                                 Text(anime.title, style = MaterialTheme.typography.headlineMedium, color = LiquidTokens.Pearl50)
                                 Button(
                                     onClick = {
-                                        onUpdateProgress(
+                                        onUpdateEntry(
                                             nextEp,
                                             if (nextEp >= anime.totalEpisodes) WatchStatus.COMPLETED else WatchStatus.WATCHING,
+                                            anime.personalRating,
+                                            anime.isFavourite,
+                                            anime.notes,
                                         )
                                     },
                                     colors = ButtonDefaults.buttonColors(
@@ -492,11 +542,13 @@ fun AnimeDetailScreen(
     if (showProgressDialog) {
         var sliderEp by remember(anime.id) { mutableFloatStateOf(anime.watchedEpisodes.toFloat()) }
         var draftStatus by remember(anime.id) { mutableStateOf(anime.status) }
+        var sliderRating by remember(anime.id) { mutableFloatStateOf((anime.personalRating ?: 0.0).toFloat()) }
+        var draftNotes by remember(anime.id) { mutableStateOf(anime.notes) }
 
         AlertDialog(
             onDismissRequest = { showProgressDialog = false },
             containerColor = LiquidTokens.Obsidian800,
-            title = { Text("Update Watch Progress", color = LiquidTokens.Pearl50) },
+            title = { Text("Update Tracking Entry", color = LiquidTokens.Pearl50) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -509,7 +561,22 @@ fun AnimeDetailScreen(
                         onValueChange = { sliderEp = it },
                         valueRange = 0f..anime.totalEpisodes.toFloat(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Personal Rating: ${if (sliderRating > 0f) String.format("%.1f", sliderRating) else "Unrated"}",
+                        color = LiquidTokens.Amber300,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                    )
+                    Slider(
+                        value = sliderRating,
+                        onValueChange = { sliderRating = it },
+                        valueRange = 0f..10f,
+                        steps = 19,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         WatchStatus.entries.forEach { st ->
                             LiquidChip(
                                 label = st.label,
@@ -522,12 +589,31 @@ fun AnimeDetailScreen(
                             )
                         }
                     }
+                    LiquidGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        level = LiquidGlassLevel.CLEAR,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Box(modifier = Modifier.padding(10.dp)) {
+                            if (draftNotes.isEmpty()) {
+                                Text("Personal notes...", color = LiquidTokens.Slate400, fontSize = 12.sp)
+                            }
+                            BasicTextField(
+                                value = draftNotes,
+                                onValueChange = { draftNotes = it },
+                                textStyle = TextStyle(color = LiquidTokens.Pearl50, fontSize = 12.sp),
+                                cursorBrush = SolidColor(animatedAccent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateProgress(sliderEp.toInt(), draftStatus)
+                        val ratingVal = if (sliderRating > 0f) (sliderRating * 2).toInt() / 2.0 else null
+                        onUpdateEntry(sliderEp.toInt(), draftStatus, ratingVal, anime.isFavourite, draftNotes)
                         showProgressDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(

@@ -58,6 +58,7 @@ export const TopBar: React.FC<{
   onOpenSearch: () => void;
   onOpenNotifications: () => void;
   unreadCount: number;
+  connectedProvidersCount?: number;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onGoHome: () => void;
@@ -67,6 +68,7 @@ export const TopBar: React.FC<{
   onOpenSearch,
   onOpenNotifications,
   unreadCount,
+  connectedProvidersCount = 0,
   theme,
   onToggleTheme,
   onGoHome,
@@ -98,7 +100,11 @@ export const TopBar: React.FC<{
     <div className="topbar-actions">
       <div className="status-pill glass-l1">
         <span className="live-dot" />
-        <span>AniList · Live</span>
+        <span>
+          {connectedProvidersCount > 0
+            ? `${connectedProvidersCount} Tracker${connectedProvidersCount > 1 ? 's' : ''} Synced`
+            : 'AniList · Kitsu Live'}
+        </span>
       </div>
       <button
         type="button"
